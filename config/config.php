@@ -468,8 +468,31 @@ function sesionUsuarioActiva() {
 // panel, ese if viva únicamente acá y no repartido por el login, el guardián y el sidebar —que
 // es exactamente el problema del sistema de bodega, donde la misma lista de roles está copiada
 // en cuatro archivos y desincronizarla produce un bucle infinito de redirecciones.
+//
+// 2026-10-19: un rol sin el Inicio (permiso modulo_inicio) entra directo a su módulo: Facturación, a
+// Enlazar facturas. Se mira el permiso y no el número de rol, por lo mismo de siempre.
 function urlPanelDelRol($idRol = null) {
+    if (!empty($_SESSION['usuario_id']) && function_exists('tienePermiso') && !tienePermiso('modulo_inicio')
+        && tienePermiso('modulo_enlazar_facturas')) {
+        return BASE_URL . '/enlazar-facturas';
+    }
     return BASE_URL . '/inicio';
+}
+
+/**
+ * LOS PERFILES DE LA PORTADA DEL LOGIN (2026-10-19): una tarjeta por rol, con lo que ese rol puede hacer.
+ * Todas llevan al MISMO formulario: el rol real sale de la cédula, no de la tarjeta que se toque (igual
+ * que en la portada de Nutrium). Si a un rol se le cambian los permisos, hay que actualizar su texto acá.
+ */
+function perfilesDeIngreso() {
+    return [
+        'administrador' => ['icono' => 'fa-user-shield', 'nombre' => 'Administrador',
+                            'descripcion' => 'Todo el sistema, incluidas las cuentas de usuario y los backups.'],
+        'visitante'     => ['icono' => 'fa-eye', 'nombre' => 'Visitante',
+                            'descripcion' => 'Consulta el Inicio y el Consolidado MR, sin modificar nada.'],
+        'facturacion'   => ['icono' => 'fa-file-invoice-dollar', 'nombre' => 'Facturación',
+                            'descripcion' => 'Enlazar facturas: agrega el responsable de empaque de cada factura. No edita ni elimina enlaces.'],
+    ];
 }
 
 // Un formulario con un archivo más grande de lo que PHP acepta llega vacío: se avisa (ver config/errores.php).

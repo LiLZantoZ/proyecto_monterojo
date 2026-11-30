@@ -820,3 +820,126 @@ function eliminarTodosLosConsolidados($pdo) {
         'despachadas' => $antes['pedidos_despachados'],
     ];
 }
+
+// =================================================================================================
+// EL PLAZO DE CADA PEDIDO (2026-10-22, pedido del usuario)
+//
+// Cuándo se originó cada orden de compra (Fecha envío OC) y cuánto tiempo queda para despacharla
+// (hasta la Fecha máxima). Sale de la hoja Resumen del Consolidado (consolidado_ordenes_resumen); para
+// las órdenes cargadas sin esa hoja se usan las fechas que ya traía cada línea (F. Documento O/C,
+// F. Mínima y Fecha Máxima de Entrega), así se ve en todos los pedidos pendientes.
+//
+// Lo usan las cabeceras de CEDI de Consolidados, Picking y Cajas por punto de venta, y cada orden en
+// Órdenes de compra, con el mismo chip (htmlPlazoPedido), para que se lea igual en todos lados.
+// =================================================================================================
+
+/** El plazo de una orden: ['envio', 'minima', 'maxima', 'dias', 'estado'] (estado: vencido, hoy, urgente, a_tiempo). */
+function plazoDeOrden($envio, $minima, $maxima, $hoy = null) {
+    $hoy = $hoy ?: date('Y-m-d');
+    $p = ['envio' => $envio ?: null, 'minima' => $minima ?: null, 'maxima' => $maxima ?: null, 'dias' => null, 'estado' => null];
+    if ($p['maxima']) {
+        $p['dias'] = (int) (new DateTime($hoy))->diff(new DateTime($p['maxima']))->format('%r%a');
+        $p['estado'] = $p['dias'] < 0 ? 'vencido' : ($p['dias'] === 0 ? 'hoy' : ($p['dias'] <= 2 ? 'urgente' : 'a_tiempo'));
+    }
+    return $p;
+}
+
+/**
+ * Los plazos de todo lo pendiente: ['por_oc' => [orden => plazo + 'cedi'], 'por_cedi' => [cedi => el plazo
+ * más urgente de sus órdenes + 'ordenes' => [orden => plazo]]].
+ */
+function plazosDeOrdenes($pdo) {
+    static $cache = null;
+    if ($cache !== null) {
+        return $cache;
+    }
+    $cache = ['por_oc' => [], 'por_cedi' => []];
+    try {
+        $st = $pdo->query(
+            "SELECT l.cedi, l.orden_compra,
+                    COALESCE(MAX(r.fecha_envio_oc), MIN(l.fecha_documento))   AS envio,
+                    COALESCE(MAX(r.fecha_minima),   MIN(l.fecha_minima_entrega)) AS minima,
+                    COALESCE(MAX(r.fecha_maxima),   MIN(l.fecha_maxima_entrega)) AS maxima
+               FROM consolidado_lineas l
+               LEFT JOIN consolidado_ordenes_resumen r ON r.orden_compra = l.orden_compra
+              WHERE l.despachado = 0
+              GROUP BY l.cedi, l.orden_compra"
+        );
+        foreach ($st as $f) {
+            $p = plazoDeOrden($f['envio'], $f['minima'], $f['maxima']) + ['cedi' => $f['cedi'], 'orden' => $f['orden_compra']];
+            $cache['por_oc'][(string) $f['orden_compra']] = $p;
+            $c = &$cache['por_cedi'][$f['cedi']];
+            $c['ordenes'][(string) $f['orden_compra']] = $p;
+            // El de la cabecera es el más urgente (la fecha máxima más cercana).
+            if (!isset($c['plazo']) || ($p['maxima'] && (!$c['plazo']['maxima'] || $p['maxima'] < $c['plazo']['maxima']))) {
+                $c['plazo'] = $p;
+            }
+            unset($c);
+        }
+    } catch (PDOException $e) {
+        // Sin la tabla (una base sin actualizar) no se muestra el plazo; el resto de la pantalla sigue igual.
+        error_log('No se pudieron calcular los plazos de los pedidos: ' . $e->getMessage());
+    }
+    return $cache;
+}
+
+/** "22/10" (o "22/10/2027" si no es de este año). */
+function fechaCortaPlazo($fecha) {
+    if (!$fecha) {
+        return '—';
+    }
+    $t = strtotime($fecha);
+    return date('Y', $t) === date('Y') ? date('d/m', $t) : date('d/m/Y', $t);
+}
+
+/** El texto del tiempo que queda: "Quedan 9 días", "Vence hoy", "Venció hace 2 días". */
+function textoPlazo(array $p) {
+    if ($p['dias'] === null) {
+        return 'Sin fecha máxima';
+    }
+    if ($p['dias'] < 0) {
+        return 'Venció hace ' . abs($p['dias']) . ' día' . (abs($p['dias']) === 1 ? '' : 's');
+    }
+    if ($p['dias'] === 0) {
+        return 'Vence hoy';
+    }
+    return 'Quedan ' . $p['dias'] . ' día' . ($p['dias'] === 1 ? '' : 's');
+}
+
+/**
+ * EL CHIP DEL PLAZO: "Pedido 21/10 · Quedan 9 días" con el color según la urgencia (verde a tiempo,
+ * ámbar 1-2 días, rojo hoy o vencido). Al pasar el mouse, el detalle: la ventana de entrega y, si es
+ * la cabecera de un CEDI con varias órdenes, el plazo de cada una.
+ *  · $grupo: lo de plazosDeOrdenes()['por_cedi'][$cedi] (cabecera de CEDI) o un plazo de una orden.
+ */
+function htmlPlazoPedido($grupo, $compacto = false) {
+    if (!$grupo) {
+        return '';
+    }
+    $p = $grupo['plazo'] ?? $grupo;
+    if (!$p['envio'] && !$p['maxima']) {
+        return '';
+    }
+    $esc = fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
+    $ayuda = [];
+    $ordenes = $grupo['ordenes'] ?? null;
+    if ($ordenes && count($ordenes) > 1) {
+        $ayuda[] = count($ordenes) . ' órdenes; se muestra la más urgente.';
+        foreach (array_slice($ordenes, 0, 8, true) as $oc => $o) {
+            $ayuda[] = "OC {$oc}: pedido " . fechaCortaPlazo($o['envio']) . ', entregar hasta el ' . fechaCortaPlazo($o['maxima']) . ' (' . mb_strtolower(textoPlazo($o)) . ')';
+        }
+        if (count($ordenes) > 8) {
+            $ayuda[] = '… y ' . (count($ordenes) - 8) . ' más.';
+        }
+    } else {
+        $ayuda[] = 'Pedido originado el ' . fechaCortaPlazo($p['envio']) . ' (Fecha envío OC).';
+        $ayuda[] = 'Entregar ' . ($p['minima'] ? 'desde el ' . fechaCortaPlazo($p['minima']) . ' ' : '') . 'hasta el ' . fechaCortaPlazo($p['maxima']) . '.';
+    }
+    $clase = ['vencido' => 'plazo-rojo', 'hoy' => 'plazo-rojo', 'urgente' => 'plazo-ambar', 'a_tiempo' => 'plazo-verde'][$p['estado'] ?? ''] ?? 'plazo-gris';
+    return '<span class="chip-plazo ' . $clase . ($compacto ? ' chip-plazo-compacto' : '') . '" title="' . $esc(implode("\n", $ayuda)) . '">'
+         . '<i class="fa-regular fa-calendar"></i> Pedido ' . $esc(fechaCortaPlazo($p['envio']))
+         . '<span class="chip-plazo-sep">·</span><i class="fa-regular fa-clock"></i> <strong>' . $esc(textoPlazo($p)) . '</strong>'
+         . ($compacto || !$p['maxima'] || $p['estado'] === 'hoy' ? ''
+            : ' <span class="chip-plazo-hasta">' . ($p['estado'] === 'vencido' ? 'era hasta el ' : 'hasta el ') . $esc(fechaCortaPlazo($p['maxima'])) . '</span>')
+         . '</span>';
+}

@@ -134,3 +134,34 @@ a.pastilla-filtro-transp.activa { box-shadow: 0 0 0 2px currentColor inset; font
 .tabla-mr .sel-estado-mr.guardado,
 .tabla-mr .fecha-entrega-mr.guardado { border-color: #2e7d32; box-shadow: 0 0 0 3px rgba(46, 125, 50, 0.18); }
 .tabla-mr .sel-estado-mr option { background: #fff; color: #1b1b1b; font-weight: 500; }
+
+/* FACTURAS CUMPLIDAS (2026-10-16): la columna con el PDF de cada factura y la ventana para verlo. */
+.celda-cumplido { white-space: nowrap; }
+.btn-cumplido {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 11px;
+    border: 1px solid var(--borde);
+    border-radius: 8px;
+    background: var(--blanco);
+    color: var(--texto);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: border-color .15s, background .15s, color .15s;
+}
+.btn-cumplido:hover { border-color: var(--vino); color: var(--vino); background: var(--vino-claro); }
+.btn-cumplido:disabled { opacity: .5; cursor: wait; }
+.btn-ver-cumplido { border-color: #2e7d32; color: #1b5e20; background: #e8f5e9; }
+.btn-ver-cumplido i { color: #c62828; }
+.btn-eliminar-cumplido { padding: 6px 9px; color: var(--texto-suave); }
+.btn-eliminar-cumplido:hover { border-color: #c62828; color: #c62828; background: #fee2e2; }
+.btn-subir-cumplido { border-style: dashed; }
+.cumplido-subiendo { font-size: 13px; color: var(--texto-suave); }
+
+/* La ventana: casi toda la pantalla, para leer la factura sin descargarla. */
+.modal-cumplido { max-width: 980px; width: 96vw; height: 92vh; }
+.cuerpo-cumplido { flex: 1; padding: 0; overflow: hidden; background: #525659; }
+.cuerpo-cumplido iframe { display: block; width: 100%; height: 100%; min-height: 60vh; border: 0; }

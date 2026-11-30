@@ -171,6 +171,8 @@ $cadenasDeCedi     = cadenasPorCedi($pdo);
                                         <span class="cadena-etiqueta"><?php echo htmlspecialchars($cadenasDeCedi[$cedi]); ?></span>
                                     <?php endif; ?>
                                     <span class="grupo-conteo"><?php echo $tc['pedidos']; ?> pedidos</span>
+                                    <?php // El plazo del pedido (2026-10-22): cuándo se originó y cuánto queda para despacharlo. ?>
+                                    <?php echo htmlPlazoPedido(plazosDeOrdenes($pdo)['por_cedi'][$cedi] ?? null); ?>
                                 </div>
                                 <div class="grupo-resumen">
                                     <?php echo number_format($tc['lineas'], 0, ',', '.'); ?> líneas ·

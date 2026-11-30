@@ -34,13 +34,16 @@ $filtros = [
     'vista'  => ($_GET['vista'] ?? '') === 'plano' ? 'plano' : '',
 ];
 $esPlano = $filtros['vista'] === 'plano';
-// El plano dibuja un rack por vez: sin rack elegido, el 1.
-if ($esPlano && $filtros['rack'] === '') {
-    $filtros['rack'] = '1';
+// LA VISTA TEMPORAL DEL REPORTE DE UBICACIONES (2026-10-27): mientras esté cargada, el plano y sus
+// pastillas muestran lo del Excel (solo Libre y Disponible). Ver helper_plano_posiciones.php.
+$reporteTemporal = $esPlano ? reporteTemporalPosiciones($pdo) : null;
+if ($reporteTemporal) {
+    $estadosGrilla = ['disponible' => 'Disponible'];
 }
+// El rack "Todos" es lo predeterminado también en el plano: dibuja los 8 (2026-10-14).
 
 $resultado    = paginaPosiciones($pdo, $filtros, $_GET['pagina'] ?? 1);
-$stats        = estadisticasPosiciones($pdo, $filtros);
+$stats        = $reporteTemporal ? estadisticasReporteTemporal($pdo, $filtros) : estadisticasPosiciones($pdo, $filtros);
 $filas        = $resultado['filas'];
 $pagina       = $resultado['pagina'];
 $totalPaginas = $resultado['total_paginas'];
@@ -49,8 +52,6 @@ $desdeFila    = $totalFilas === 0 ? 0 : ($pagina - 1) * POSICIONES_POR_PAGINA + 
 $hastaFila    = min($pagina * POSICIONES_POR_PAGINA, $totalFilas);
 $hayFiltro    = $filtros['rack'] !== '' || $filtros['modulo'] !== '' || $filtros['nivel'] !== '' || $filtros['buscar'] !== '';
 $catalogo     = ($puedeMover || $puedeEditar) ? catalogoSkuPosiciones($pdo) : [];
-$plano        = $esPlano ? planoPosiciones($pdo, $filtros['rack'], $filtros) : null;
-$racks        = $esPlano ? resumenRacksPosiciones($pdo) : [];
 
 $urlPosiciones = fn(array $p) => BASE_URL . '/posiciones' . (($q = http_build_query(array_filter($p, fn($v) => $v !== ''))) !== '' ? '?' . $q : '');
 $urlEstado = fn($e) => $urlPosiciones(['estado' => $e] + $filtros);
@@ -105,6 +106,11 @@ $datosTarjeta = fn(array $p) => json_encode([
                         <button type="button" class="btn" data-abrir="modal-importar-posiciones">
                             <i class="fa-solid fa-file-arrow-up"></i> Importar Excel
                         </button>
+                        <?php if ($esPlano): ?>
+                            <button type="button" class="btn" data-abrir="modal-reporte-temporal" title="Ver en el plano un Reporte de Ubicaciones sin tocar los datos del sistema">
+                                <i class="fa-solid fa-clock-rotate-left"></i> <?php echo $reporteTemporal ? 'Cambiar vista temporal' : 'Vista temporal'; ?>
+                            </button>
+                        <?php endif; ?>
                         <button type="button" class="btn btn-primario" data-abrir="modal-crear-posicion">
                             <i class="fa-solid fa-plus"></i> Crear posición
                         </button>
@@ -124,7 +130,7 @@ $datosTarjeta = fn(array $p) => json_encode([
                     <a class="stat-pill stat-estado-<?php echo $slug; ?><?php echo $filtros['estado'] === $slug ? ' activo' : ''; ?>" href="<?php echo $esc($urlEstado($slug)); ?>">
                         <?php echo $esc($etiqueta); ?>: <strong><?php echo $mil($stats['por_estado'][$slug]); ?></strong></a>
                 <?php endforeach; ?>
-                <?php if ($hayFiltro): ?>
+                <?php if ($hayFiltro && !$reporteTemporal): ?>
                     <span class="stat-pill stat-cajas" title="Cajas sueltas de las posiciones de este filtro">Cajas: <strong><?php echo $mil($stats['cajas']); ?></strong></span>
                     <span class="stat-pill stat-estibas" title="Estibas completas de las posiciones de este filtro">Estibas completas: <strong><?php echo $mil($stats['estibas_completas']); ?></strong></span>
                 <?php endif; ?>
@@ -177,23 +183,14 @@ $datosTarjeta = fn(array $p) => json_encode([
             </form>
 
             <?php if ($esPlano): ?>
-                <!-- EL PLANO: el rack elegido en 2D (ver helper_plano_posiciones.php). Clic en una celda = el mismo
-                     modal que la tarjeta. Los filtros atenúan lo que no coincide en vez de quitarlo. -->
+                <!-- EL PLANO: los racks en 2D (ver helper_plano_posiciones.php). Con el rack en "Todos", los 8 uno
+                     debajo del otro y la barra de racks fija arriba. Clic en una celda = el mismo modal que la
+                     tarjeta. Los filtros atenúan lo que no coincide en vez de quitarlo. -->
                 <section class="plano-posiciones">
-                    <nav class="plano-racks" aria-label="Rack a dibujar">
-                        <?php foreach ($racks as $r => $c): ?>
-                            <a class="btn-rack-plano<?php echo (int) $filtros['rack'] === $r ? ' activo' : ''; ?>" href="<?php echo $esc($urlRack($r)); ?>"
-                               title="<?php echo $mil($c['ocupadas']); ?> de <?php echo $mil($c['total']); ?> posiciones ocupadas">
-                                Rack <?php echo $r; ?> <small><?php echo $mil($c['ocupadas']); ?>/<?php echo $mil($c['total']); ?></small>
-                            </a>
-                        <?php endforeach; ?>
-                    </nav>
-                    <?php echo htmlLeyendaPlanoPosiciones(); ?>
-                    <?php if ($plano['total'] === 0): ?>
-                        <div class="aviso aviso-atencion"><i class="fa-solid fa-inbox"></i><div>El rack <?php echo (int) $plano['rack']; ?> todavía no tiene posiciones creadas.</div></div>
-                    <?php else: ?>
-                        <?php echo htmlPlanoPosiciones($plano, $datosTarjeta); ?>
-                    <?php endif; ?>
+                    <?php echo htmlSeccionPlanoPosiciones($pdo, $filtros, $datosTarjeta, $urlRack, [
+                        'url' => BASE_URL . '/posiciones/acciones', 'csrf' => '<input type="hidden" name="csrf_token" value="' . $esc(generarTokenCSRF()) . '">',
+                        'volver' => $volver, 'puede' => $puedeCrear,
+                    ]); ?>
                 </section>
             <?php elseif (!$filas): ?>
                 <div class="aviso aviso-atencion" style="margin-top: 14px;">
@@ -421,6 +418,32 @@ $datosTarjeta = fn(array $p) => json_encode([
 </div>
 <?php endforeach; ?>
 
+<!-- LA VISTA TEMPORAL DEL PLANO (2026-10-27): el "Reporte De Ubicaciones" (Rack | Ubicación | Estado | Empresa).
+     Solo cambia lo que dibuja el plano; las posiciones y estibas del sistema no se tocan. -->
+<div class="modal-fondo" id="modal-reporte-temporal">
+    <div class="modal-caja">
+        <div class="modal-cabecera">
+            <h2><i class="fa-solid fa-clock-rotate-left"></i> Vista temporal del plano</h2>
+            <button type="button" class="modal-cerrar" data-cerrar>&times;</button>
+        </div>
+        <form action="<?php echo BASE_URL; ?>/posiciones/acciones" method="POST" enctype="multipart/form-data">
+            <?php campoCSRF(); ?>
+            <input type="hidden" name="accion" value="cargar_reporte_temporal">
+            <input type="hidden" name="volver" value="<?php echo $esc($volver); ?>">
+            <div class="modal-cuerpo">
+                <div class="campo">
+                    <label for="rep-archivo"><i class="fa-solid fa-file-excel"></i> Reporte de ubicaciones (.xlsx)</label>
+                    <input type="file" id="rep-archivo" name="archivo" accept=".xlsx,.xls" required>
+                    <span class="ayuda">Columnas Ubicación, Estado (Libre u Ocupado) y Empresa. El plano mostrará solo Libre y Disponible, con la empresa de cada posición en vez del SKU, y la forma de los racks que trae el Excel. Es temporal: no cambia las posiciones ni las estibas del sistema, y se quita con "Volver a los datos del sistema". Si ya hay un reporte cargado, se reemplaza.</span>
+                </div>
+            </div>
+            <div class="modal-pie">
+                <button type="button" class="btn" data-cerrar>Cerrar</button>
+                <button type="submit" class="btn btn-primario"><i class="fa-solid fa-file-arrow-up"></i> Cargar vista temporal</button>
+            </div>
+        </form>
+    </div>
+</div>
 <!-- IMPORTAR POSICIONES: los códigos R1M1N1A1 de cualquier celda; crea los que falten. -->
 <div class="modal-fondo" id="modal-importar-posiciones">
     <div class="modal-caja">

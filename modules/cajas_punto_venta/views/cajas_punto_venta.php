@@ -143,7 +143,10 @@ $num = fn($n) => number_format((int) $n, 0, ',', '.');
                         <summary class="grupo-cabecera">
                             <i class="fa-solid fa-chevron-right grupo-flecha" aria-hidden="true"></i>
                             <div class="grupo-titulo">
-                                <div class="grupo-nombre"><?php echo $esc($cedi); ?></div>
+                                <div class="grupo-nombre"><?php echo $esc($cedi); ?>
+                                    <?php // El plazo del pedido (2026-10-22): cuándo se originó y cuánto queda para despacharlo. ?>
+                                    <?php echo htmlPlazoPedido(plazosDeOrdenes($pdo)['por_cedi'][$cedi] ?? null); ?>
+                                </div>
                                 <div class="grupo-resumen">
                                     <?php echo $num($t['puntos']); ?> puntos de venta ·
                                     <?php echo $num($t['cajas']); ?> cajas ·

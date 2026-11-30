@@ -45,6 +45,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['accion'] ?? '') === 'exporta
     exit();
 }
 
+// VER LA FACTURA CUMPLIDA (2026-10-16): solo lee, así que alcanza con ver el módulo. Va "inline" para
+// mostrarse dentro de la ventana de la pantalla; con &descargar=1, como descarga.
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['accion'] ?? '') === 'ver_cumplido') {
+    $pdf = rutaCumplidoMr($pdo, (string) ($_GET['factura'] ?? ''));
+    if (!$pdf) {
+        responderErrorSistema(['mensaje' => 'Esa factura no tiene factura cumplida (puede que la hayan eliminado).',
+                               'recomendacion' => 'Recargá la página (F5) para ver la información actualizada.', 'http' => 404]);
+    }
+    // Se puede mostrar dentro de la propia pantalla (iframe del mismo sistema), y nada más.
+    header('X-Frame-Options: SAMEORIGIN');
+    header("Content-Security-Policy: frame-ancestors 'self'");
+    header('Content-Type: application/pdf');
+    header('Content-Length: ' . filesize($pdf['ruta']));
+    header('Content-Disposition: ' . (!empty($_GET['descargar']) ? 'attachment' : 'inline') . '; filename="'
+        . preg_replace('/[^\w.\- ]/u', '_', $pdf['nombre']) . '"');
+    header('Cache-Control: private, max-age=0');
+    readfile($pdf['ruta']);
+    exit();
+}
+
 // Todo lo que cambia algo es de quien puede modificar (2026-09-28): el rol Visitante solo consulta.
 requierePermiso('consolidado_mr_editar', BASE_URL . '/consolidado-mr');
 
@@ -75,6 +95,11 @@ if (stripos($_SERVER['CONTENT_TYPE'] ?? '', 'application/json') !== false) {
             echo json_encode(guardarEstadoManualMr($pdo, (string) ($cuerpo['factura'] ?? ''), (string) ($cuerpo['campo'] ?? ''), $cuerpo['valor'] ?? null, $usuario), JSON_UNESCAPED_UNICODE);
             exit();
 
+        // Eliminar la factura cumplida (2026-10-16), para poder subir otra.
+        case 'eliminar_cumplido':
+            echo json_encode(eliminarCumplidoMr($pdo, (string) ($cuerpo['factura'] ?? '')), JSON_UNESCAPED_UNICODE);
+            exit();
+
         case 'contado':
             $n = marcarContadoMr($pdo, (array) ($cuerpo['facturas'] ?? []), !empty($cuerpo['de_contado']), $usuario);
             echo json_encode(['exito' => true, 'actualizadas' => $n]);
@@ -87,6 +112,20 @@ if (stripos($_SERVER['CONTENT_TYPE'] ?? '', 'application/json') !== false) {
 }
 
 validarCSRF();
+
+// SUBIR LA FACTURA CUMPLIDA (2026-10-16): llega del script de la pantalla (FormData) y responde JSON, para
+// que la tabla se actualice sin recargar.
+if (($_POST['accion'] ?? '') === 'subir_cumplido') {
+    header('Content-Type: application/json; charset=utf-8');
+    $pdfSubido = $_FILES['archivo'] ?? null;
+    if (!$pdfSubido || $pdfSubido['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($pdfSubido['tmp_name'])) {
+        echo json_encode(['exito' => false, 'mensaje' => textoErrorConRecomendacion(explicarErrorDeSubida($pdfSubido['error'] ?? UPLOAD_ERR_NO_FILE))], JSON_UNESCAPED_UNICODE);
+        exit();
+    }
+    echo json_encode(guardarCumplidoMr($pdo, (string) ($_POST['factura'] ?? ''), $pdfSubido['tmp_name'], $pdfSubido['name'],
+        $pdfSubido['size'], fn($de, $a) => move_uploaded_file($de, $a), $_SESSION['usuario_id'] ?? null), JSON_UNESCAPED_UNICODE);
+    exit();
+}
 
 // El archivo subido, ya revisado; null (con el mensaje puesto) si no sirve.
 $archivoSubido = function () {

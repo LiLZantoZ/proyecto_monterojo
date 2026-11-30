@@ -24,6 +24,14 @@ $cedula = trim($_GET['cedula'] ?? '');
 $factura = $numero !== '' ? buscarFacturaMr($pdo, $numero) : null;
 $persona = $cedula !== '' ? buscarPersonaPorCedulaMr($pdo, $cedula) : null;
 $puedeEnlazar = $factura && $persona && $persona['estado'] === 'Activo';
+// 2026-10-19 (rol Facturación): una factura ya enlazada solo se cambia con enlazar_facturas_editar, y
+// quitar un enlace pide enlazar_facturas_quitar. Los controladores lo vuelven a revisar.
+$puedeCambiar = tienePermiso('enlazar_facturas_editar');
+$puedeQuitar  = tienePermiso('enlazar_facturas_quitar');
+$bloqueadaPorEnlace = $factura && !empty($factura['responsable']) && !$puedeCambiar;
+if ($bloqueadaPorEnlace) {
+    $puedeEnlazar = false;
+}
 
 $enlaces = ultimosEnlacesMr($pdo, 25);
 ?>
@@ -104,7 +112,7 @@ $enlaces = ultimosEnlacesMr($pdo, 25);
                                     <i class="fa-solid fa-user-check"></i>
                                     Ya está enlazada a <strong><?php echo $esc($factura['responsable']['nombre']); ?></strong>
                                     desde el <?php echo $fecha($factura['responsable']['fecha_enlace'], true); ?>.
-                                    Si la enlazás de nuevo, se reemplaza.
+                                    <?php echo $puedeCambiar ? 'Si la enlazás de nuevo, se reemplaza.' : 'Desde tu perfil no se puede cambiar: si hay que hacerlo, pedíselo a un administrador.'; ?>
                                 </p>
                             <?php endif; ?>
                         <?php endif; ?>
@@ -175,7 +183,7 @@ $enlaces = ultimosEnlacesMr($pdo, 25);
                                 <th>Cédula</th>
                                 <th class="num">Cajas</th>
                                 <th>Registró</th>
-                                <th class="centro">Acciones</th>
+                                <?php if ($puedeQuitar): ?><th class="centro">Acciones</th><?php endif; ?>
                             </tr>
                         </thead>
                         <tbody>
@@ -188,6 +196,7 @@ $enlaces = ultimosEnlacesMr($pdo, 25);
                                     <td><?php echo $esc($e['documento']); ?></td>
                                     <td class="num"><?php echo $e['cajas'] !== null ? $mil($e['cajas']) : '—'; ?></td>
                                     <td><?php echo $esc($e['registrado_por'] ?: '—'); ?></td>
+                                    <?php if ($puedeQuitar): ?>
                                     <td class="centro">
                                         <form action="<?php echo BASE_URL; ?>/enlazar-facturas/acciones" method="POST" style="display:inline;"
                                               data-confirmar="La factura queda sin responsable de empaque." data-titulo="¿Quitar el responsable?" data-aceptar="Sí, quitarlo" data-peligro>
@@ -197,6 +206,7 @@ $enlaces = ultimosEnlacesMr($pdo, 25);
                                             <button type="submit" class="btn btn-chico" title="Quitar el enlace"><i class="fa-solid fa-link-slash"></i> Quitar</button>
                                         </form>
                                     </td>
+                                    <?php endif; ?>
                                 </tr>
                             <?php endforeach; ?>
                         </tbody>

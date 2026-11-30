@@ -652,6 +652,37 @@ function completarIdentificadoresDelMaestro($pdo, $idCarga) {
     return $completados;
 }
 
+// ---------------------------------------------------------------------------------------------
+// LA LÍNEA SIN SKU, CON EL SKU DE SU MISMO PRODUCTO (2026-10-20, pedido del usuario)
+//
+// El Excel de la cadena a veces trae un renglón SIN SKU entre otros del mismo producto que sí lo
+// traen (pasó con el PLU 1723229, "SURTIDO MONTEROJO 320G BX12x12": 4496 - TURBO CARULLA VILLA DE
+// ANDALUC venía vacío y las otras 9 tiendas con el 36429). Ese PLU es de DOS productos del maestro
+// (36428, de 8 por caja, y 36429, de 12), así que sin SKU no se puede saber cuál es y la fila quedaba
+// "sin descripción en el maestro", sin cajas y fuera de los totales.
+//
+// Acá se completa SOLO cuando no hay duda: en ESTA carga, las filas con el mismo PLU, el mismo EAN y la
+// misma descripción tienen UN solo SKU. Si tienen dos (porque el archivo mezcla presentaciones), no se
+// adivina. Corre ANTES de corregirGemelosPorEmpaque(), así el SKU completado también pasa por el control
+// de las cajas completas. Devuelve cuántas líneas completó.
+// ---------------------------------------------------------------------------------------------
+function completarSkuDelMismoProducto($pdo, $idCarga) {
+    $st = $pdo->prepare(
+        "UPDATE consolidado_lineas l
+           JOIN (SELECT plu, ean_item, descripcion_item, MIN(sku_item) AS sku
+                   FROM consolidado_lineas
+                  WHERE id_carga = :carga AND sku_item IS NOT NULL AND sku_item <> ''
+                  GROUP BY plu, ean_item, descripcion_item
+                 HAVING COUNT(DISTINCT sku_item) = 1) u
+             ON u.plu <=> l.plu AND u.ean_item <=> l.ean_item AND u.descripcion_item <=> l.descripcion_item
+            SET l.sku_item = u.sku
+          WHERE l.id_carga = :carga2 AND (l.sku_item IS NULL OR l.sku_item = '')
+            AND (l.plu IS NOT NULL OR l.ean_item IS NOT NULL)"
+    );
+    $st->execute([':carga' => (int) $idCarga, ':carga2' => (int) $idCarga]);
+    return $st->rowCount();
+}
+
 function corregirGemelosPorEmpaque($pdo, $idCarga) {
     // Los EAN que tienen más de un producto y con empaques DISTINTOS: los que no se distinguen.
     $gemelos = [];
@@ -757,6 +788,11 @@ function columnasTablaDeProductos() {
         'descripcion'             => 'denominacion',
         'descripcion del item'    => 'denominacion',
         'texto breve de material' => 'denominacion',
+        // Hoja1 del Consolidado del 22-10-2026: la lista del portafolio (sin EAN).
+        'componente'              => 'sku',
+        'desc.componente'         => 'denominacion',
+        'desc. componente'        => 'denominacion',
+        'descripcion componente'  => 'denominacion',
     ];
 }
 
@@ -819,7 +855,9 @@ function leerTablaDeProductos($rutaArchivo) {
                 continue;
             }
 
-            $tabla = ['hoja' => $info['worksheetName'], 'por_par' => [], 'por_sku' => [], 'por_ean' => []];
+            $tabla = ['hoja' => $info['worksheetName'], 'por_par' => [], 'por_sku' => [], 'por_ean' => [],
+                      // "Componente | Desc.Componente": el catálogo completo (ver catalogoSoloParaLoQueFalta).
+                      'catalogo' => normalizarEncabezado($encabezado[$mapa['sku']] ?? '') === 'componente'];
             foreach (array_slice($filas, $y + 1) as $fila) {
                 $sku = codigoLimpio($fila[$mapa['sku']] ?? null);
                 $den = textoLimpio($fila[$mapa['denominacion']] ?? null);
@@ -1237,7 +1275,7 @@ function mensajeDeVerificacion(array $v, $tabla) {
  * Devuelve el hash, o null si el archivo no se pudo leer o no tiene las columnas necesarias.
  */
 function huellaDelConsolidado($rutaArchivo) {
-    $filas = leerPrimeraHoja($rutaArchivo);
+    $filas = leerHojaDelConsolidado($rutaArchivo);   // la hoja del pedido, aunque no sea la primera (2026-10-22)
     if (count($filas) < 2) {
         return null;
     }
@@ -1337,7 +1375,7 @@ function cargaConLaMismaHuella($pdo, $huella) {
  * puede leer como Consolidado —de eso ya avisa la importación, con mejor detalle que acá—.
  */
 function ordenesYaPendientes($pdo, $rutaArchivo) {
-    $filas = leerPrimeraHoja($rutaArchivo);
+    $filas = leerHojaDelConsolidado($rutaArchivo);   // la hoja del pedido, aunque no sea la primera (2026-10-22)
     if (count($filas) < 2) {
         return null;
     }
@@ -1391,7 +1429,8 @@ function ordenesYaPendientes($pdo, $rutaArchivo) {
  * Devuelve ['exito' => bool, 'mensaje' => string, 'filas' => int, 'id_carga' => int|null].
  */
 function importarConsolidado($pdo, $rutaArchivo, $nombreArchivo, $idUsuario) {
-    $filas = leerPrimeraHoja($rutaArchivo);
+    // La hoja del pedido ("Sheet"), aunque el libro traiga antes la de Resumen (2026-10-22).
+    $filas = leerHojaDelConsolidado($rutaArchivo);
 
     if (count($filas) < 2) {
         return ['exito' => false, 'mensaje' => 'El archivo no tiene filas de datos.', 'filas' => 0, 'id_carga' => null];
@@ -1684,6 +1723,15 @@ function importarConsolidado($pdo, $rutaArchivo, $nombreArchivo, $idUsuario) {
             // trae no se toca.
             $eanLinea  = textoLimpio($valor($fila, 'ean_item'), 20);
             $skuLinea  = textoLimpio($valor($fila, 'sku_item'), 30);
+            // "Codigo item proveedor" es el código del producto para el PROVEEDOR, o sea el SKU de Monterojo.
+            // En el Consolidado del 22-10-2026 viene así (36373); en los de antes traía el nombre. Si la
+            // línea no trae SKU y esa columna es un código numérico, se toma como SKU (2026-10-22).
+            if ($skuLinea === null) {
+                $codigoProveedor = textoLimpio($valor($fila, 'codigo_proveedor'), 30);
+                if ($codigoProveedor !== null && preg_match('/^\d{4,8}$/', $codigoProveedor)) {
+                    $skuLinea = $codigoProveedor;
+                }
+            }
             if ($skuLinea === null && $eanLinea !== null && isset($tablaProductos['por_ean'][$eanLinea])) {
                 $skuLinea = $tablaProductos['por_ean'][$eanLinea]['sku'];
             }
@@ -1737,7 +1785,16 @@ function importarConsolidado($pdo, $rutaArchivo, $nombreArchivo, $idUsuario) {
         // La hoja de productos del archivo reescribe la maestra y completa lo que le falte (decisión
         // del usuario, 2026-10-02). Va PRIMERO: los gemelos y la verificación tienen que comparar
         // contra la maestra ya actualizada. Ver actualizarMaestroConLaTablaDeProductos().
+        // Si la hoja de productos es el catálogo completo (Hoja1, "Componente | Desc.Componente"), solo se
+        // usa para crear los productos que el pedido pide y la maestra no tiene (2026-10-22, pedido del usuario).
+        if ($tablaProductos && !empty($tablaProductos['catalogo'])) {
+            $tablaProductos = catalogoSoloParaLoQueFalta($pdo, $tablaProductos, $idCarga);
+        }
         $maestroActualizado = actualizarMaestroConLaTablaDeProductos($pdo, $tablaProductos, $nombreArchivo);
+
+        // Las líneas sin SKU toman el de su mismo producto en este archivo (2026-10-20), ANTES de los
+        // gemelos: así el SKU completado también pasa por el control de las cajas completas.
+        $skuCompletados = completarSkuDelMismoProducto($pdo, $idCarga);
 
         $gemelosCorregidos = corregirGemelosPorEmpaque($pdo, $idCarga);
 
@@ -1759,10 +1816,15 @@ function importarConsolidado($pdo, $rutaArchivo, $nombreArchivo, $idUsuario) {
         require_once __DIR__ . '/model_almacenes_exito.php';
         $almacenes = aplicarAlmacenesExito($pdo, $idCarga);
 
+        // La hoja Resumen (2026-10-22): la fecha de envío de cada orden y su plazo de entrega.
+        $ordenesResumen = guardarResumenDelConsolidado($pdo, $rutaArchivo, $idCarga);
+
         // Si hubo que suplir alguna columna, se dice: quien importa tiene que poder saber que el
         // archivo no venía como los otros, y de dónde salieron las unidades.
         $mensaje = "Se importaron {$guardadas} líneas."
-                 . ($ajustes ? ' Del archivo: ' . implode('; ', $ajustes) . '.' : '');
+                 . ($ajustes ? ' Del archivo: ' . implode('; ', $ajustes) . '.' : '')
+                 . ($ordenesResumen ? " La hoja Resumen trajo {$ordenesResumen} orden(es) con su fecha de envío y su plazo de entrega." : '')
+                 . ($skuCompletados ? " {$skuCompletados} línea(s) venían sin SKU y tomaron el de las otras filas del mismo producto (mismo PLU, EAN y descripción)." : '');
 
         if ($almacenes['renombrados']) {
             $mensaje .= " {$almacenes['renombrados']} punto(s) de venta del Éxito tomaron el nombre y la dependencia de la lista de almacenes.";
@@ -1789,7 +1851,7 @@ function importarConsolidado($pdo, $rutaArchivo, $nombreArchivo, $idUsuario) {
             $ej = $gemelosCorregidos[0];
             $mensaje .= ' ' . count($gemelosCorregidos) . ' línea(s) apuntaban a la presentación '
                       . 'equivocada del producto y se corrigieron para que den cajas completas '
-                      . "(por ejemplo, {$ej['unidades']} unidades en {$ej['cedi']}: del SKU {$ej['de']} "
+                      . "(por ejemplo, {$ej['unidades']} unidades en {$ej['cedi']}: del SKU " . ($ej['de'] !== null && $ej['de'] !== '' ? $ej['de'] : '(sin SKU)') . " "
                       . "al {$ej['a']}, que va de a {$ej['uxc']} por caja).";
         }
 
@@ -2919,4 +2981,163 @@ function indiceDeColumnaXlsx($referencia) {
         $n = $n * 26 + ($c - 64);
     }
     return $n - 1;
+}
+
+// ---------------------------------------------------------------------------------------------
+// LA HOJA DEL PEDIDO NO SIEMPRE ES LA PRIMERA (2026-10-22, pedido del usuario)
+//
+// El Consolidado del 22-10-2026 trae tres hojas: "Resumen" (una fila por orden de compra con sus
+// fechas), "Sheet" (el pedido, línea por línea: lo que leen Consolidados, Picking, Cajas por punto
+// de venta y los demás módulos) y "Hoja1" (los productos que se piden). Hasta acá se leía siempre la
+// PRIMERA hoja como pedido, y ahora la primera es Resumen.
+//
+// Se lee la primera hoja como siempre (el caso de todos los archivos anteriores, y el único que tiene
+// el export de SAP de 12.000 filas) y, solo si NO tiene pinta de Consolidado y el libro trae más
+// hojas, se busca entre las otras la que sí la tiene.
+// ---------------------------------------------------------------------------------------------
+function leerHojaDelConsolidado($rutaArchivo) {
+    static $ultima = ['clave' => null, 'filas' => null];
+    $clave = realpath($rutaArchivo) . '|' . filesize($rutaArchivo) . '|' . filemtime($rutaArchivo);
+    if ($ultima['clave'] === $clave) {
+        return $ultima['filas'];
+    }
+
+    $filas = leerPrimeraHoja($rutaArchivo);
+    $primera = $filas[0] ?? [];
+    if (!$primera || pareceConsolidado($primera) || pareceExportSap($primera)) {
+        return $filas;
+    }
+
+    try {
+        $lector = IOFactory::createReaderForFile($rutaArchivo);
+        $nombres = $lector->listWorksheetNames($rutaArchivo);
+    } catch (Throwable $e) {
+        return $filas;
+    }
+    foreach (array_slice($nombres, 1, 8) as $nombre) {
+        $otra = leerHojaPorNombre($rutaArchivo, $nombre);
+        if ($otra && pareceConsolidado($otra[0] ?? [])) {
+            $ultima = ['clave' => $clave, 'filas' => $otra];
+            return $otra;
+        }
+    }
+    return $filas;
+}
+
+/** Las filas de una hoja por su nombre, con las fórmulas resueltas (como leerHojaCero). */
+function leerHojaPorNombre($rutaArchivo, $nombre) {
+    try {
+        $lector = IOFactory::createReaderForFile($rutaArchivo);
+        $lector->setReadDataOnly(true);
+        $lector->setLoadSheetsOnly($nombre);
+        $libro = $lector->load($rutaArchivo);
+        $hoja  = $libro->getSheet(0);
+        $crudas = $hoja->toArray(null, false, false, false);
+        if (hayFormulaHaciaOtraHoja($crudas)) {
+            // Una fórmula que mira a otra hoja: se carga el libro entero, como hace leerPrimeraHoja.
+            $libro->disconnectWorksheets();
+            $lector = IOFactory::createReaderForFile($rutaArchivo);
+            $lector->setReadDataOnly(true);
+            $libro = $lector->load($rutaArchivo);
+            $hoja  = $libro->getSheetByName($nombre);
+            $crudas = $hoja->toArray(null, false, false, false);
+        }
+        $filas = resolverFormulas($hoja, $crudas);
+        $libro->disconnectWorksheets();
+        return $filas;
+    } catch (Throwable $e) {
+        return null;
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// LA HOJA "RESUMEN" (2026-10-22): una fila por orden de compra con sus fechas
+//
+//   Orden de Compra | Cliente | Pedido SAP | Fecha mínima | Fecha máxima | Fecha envío OC | Nombre PDV
+//
+// Se guarda en consolidado_ordenes_resumen (una fila por orden; si la orden vuelve en otro archivo,
+// vale lo último). Con eso los módulos muestran cuándo se originó el pedido (Fecha envío OC) y cuánto
+// tiempo queda para despacharlo (hasta la Fecha máxima). Ver plazosDeOrdenes() en model_consolidados.php.
+// ---------------------------------------------------------------------------------------------
+function columnasResumenConsolidado() {
+    return [
+        'orden de compra'      => 'orden_compra',
+        'numero de la orden de compra' => 'orden_compra',
+        'cliente'              => 'cliente',
+        'pedido sap'           => 'pedido_sap',
+        'fecha minima'         => 'fecha_minima',
+        'fecha maxima'         => 'fecha_maxima',
+        'fecha envio oc'       => 'fecha_envio_oc',
+        'fecha de envio oc'    => 'fecha_envio_oc',
+        'nombre pdv'           => 'nombre_pdv',
+    ];
+}
+
+/** Lee la hoja Resumen del libro (si la trae) y la guarda. Devuelve cuántas órdenes guardó. */
+function guardarResumenDelConsolidado($pdo, $rutaArchivo, $idCarga) {
+    try {
+        $nombres = IOFactory::createReaderForFile($rutaArchivo)->listWorksheetNames($rutaArchivo);
+    } catch (Throwable $e) {
+        return 0;
+    }
+    $filas = null;
+    foreach ($nombres as $nombre) {
+        if (normalizarEncabezado($nombre) !== 'resumen') {
+            continue;
+        }
+        $filas = leerHojaPorNombre($rutaArchivo, $nombre);
+        break;
+    }
+    if (!$filas || count($filas) < 2) {
+        return 0;
+    }
+    $mapa = mapearColumnas(array_shift($filas), columnasResumenConsolidado());
+    if (!isset($mapa['orden_compra']) || (!isset($mapa['fecha_maxima']) && !isset($mapa['fecha_envio_oc']))) {
+        return 0;
+    }
+    $valor = fn($fila, $campo) => isset($mapa[$campo]) ? ($fila[$mapa[$campo]] ?? null) : null;
+
+    $guardar = $pdo->prepare(
+        "INSERT INTO consolidado_ordenes_resumen (orden_compra, id_carga, cliente, pedido_sap, fecha_minima, fecha_maxima, fecha_envio_oc, nombre_pdv)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE id_carga = VALUES(id_carga), cliente = VALUES(cliente), pedido_sap = VALUES(pedido_sap),
+                                 fecha_minima = VALUES(fecha_minima), fecha_maxima = VALUES(fecha_maxima),
+                                 fecha_envio_oc = VALUES(fecha_envio_oc), nombre_pdv = VALUES(nombre_pdv), fecha_carga = NOW()"
+    );
+    // El Pedido SAP del Resumen también se le anota a las líneas de esa orden que no lo traían.
+    $pedidoSap = $pdo->prepare("UPDATE consolidado_lineas SET pedido_sap = ?
+                                 WHERE id_carga = ? AND orden_compra = ? AND (pedido_sap IS NULL OR pedido_sap = '')");
+    $n = 0;
+    foreach ($filas as $fila) {
+        $oc = textoLimpio($valor($fila, 'orden_compra'), 40);
+        if ($oc === null) {
+            continue;
+        }
+        $sap = textoLimpio($valor($fila, 'pedido_sap'), 40);
+        $guardar->execute([$oc, (int) $idCarga, textoLimpio($valor($fila, 'cliente'), 40), $sap,
+            fechaDesdeExcel($valor($fila, 'fecha_minima')), fechaDesdeExcel($valor($fila, 'fecha_maxima')),
+            fechaDesdeExcel($valor($fila, 'fecha_envio_oc')), textoLimpio($valor($fila, 'nombre_pdv'), 120)]);
+        if ($sap !== null) {
+            $pedidoSap->execute([$sap, (int) $idCarga, $oc]);
+        }
+        $n++;
+    }
+    return $n;
+}
+
+/**
+ * HOJA1 COMO CATÁLOGO (2026-10-22): cuando la hoja de productos es la lista completa del portafolio
+ * ("Componente | Desc.Componente", sin EAN), no reescribe la maestra entera: solo se usa para CREAR los
+ * productos que el pedido de este archivo pide y que la maestra no tiene (pedido del usuario). Deja en
+ * la tabla únicamente esos SKU.
+ */
+function catalogoSoloParaLoQueFalta($pdo, array $tabla, $idCarga) {
+    $st = $pdo->prepare("SELECT DISTINCT l.sku_item FROM consolidado_lineas l
+                          LEFT JOIN maestro_productos m ON m.sku = l.sku_item
+                         WHERE l.id_carga = ? AND l.sku_item IS NOT NULL AND l.sku_item <> '' AND m.sku IS NULL");
+    $st->execute([(int) $idCarga]);
+    $faltan = array_flip(array_map('strval', $st->fetchAll(PDO::FETCH_COLUMN)));
+    $tabla['por_sku'] = array_intersect_key($tabla['por_sku'], $faltan);
+    $tabla['por_par'] = array_filter($tabla['por_par'], fn($par) => isset($faltan[explode('|', $par, 2)[1]]), ARRAY_FILTER_USE_KEY);
+    return $tabla;
 }

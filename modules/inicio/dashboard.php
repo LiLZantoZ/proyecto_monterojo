@@ -14,6 +14,12 @@ require_once __DIR__ . '/../../config/auth_guard.php';
 require_once __DIR__ . '/../../config/permisos.php';
 require_once __DIR__ . '/../consolidados/model_consolidados.php';
 
+// Sin el Inicio (2026-10-19, rol Facturación), a su módulo. Si no tiene ningún otro, se queda acá.
+if (!tienePermiso('modulo_inicio') && urlPanelDelRol() !== BASE_URL . '/inicio') {
+    header('Location: ' . urlPanelDelRol());
+    exit();
+}
+
 $nombreUsuario = $_SESSION['usuario_nombre'] ?? 'Usuario';
 $rolUsuario    = $_SESSION['nombre_rol'] ?? 'Rol no asignado';
 

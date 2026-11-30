@@ -13,7 +13,7 @@
 // más cargado) ronda las 300, así que 500 deja lugar de sobra para el uso real y a la vez evita
 // que un POST armado a mano tenga al servidor generando páginas —o a la impresora escupiendo
 // etiquetas— durante minutos.
-const ROTULOS_MAXIMO_POR_TRABAJO = 500;
+const ROTULOS_MAXIMO_POR_TRABAJO = 1100;
 
 /**
  * El identificador de UNA caja que va dentro del código de barras:

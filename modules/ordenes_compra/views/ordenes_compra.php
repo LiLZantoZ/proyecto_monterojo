@@ -272,6 +272,8 @@ $etiquetaCarro = function (array $o) use ($esc) {
                                                title="<?php echo $esc(implode(' · ', $faltantes)) . ' (línea/s). Desplegá para ver cuáles.'; ?>"></i>
                                         <?php endif; ?>
                                         <div class="dato-secundario">carga <?php echo (int) $o['id_carga']; ?></div>
+                                        <?php // Cuándo se originó la orden y cuánto queda para despacharla (2026-10-22). ?>
+                                        <?php echo htmlPlazoPedido(plazosDeOrdenes($pdo)['por_oc'][(string) $o['orden']] ?? null, true); ?>
                                     </td>
                                     <td>
                                         <?php echo $esc($o['cedi']); ?>

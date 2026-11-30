@@ -48,10 +48,12 @@ $imagenRuta    = rutaImagenPerfil($_SESSION['usuario_imagen'] ?? '');
     </div>
 
     <nav class="sidebar-nav">
-        <a href="<?php echo urlPanelDelRol($_SESSION['usuario_rol'] ?? null); ?>" class="nav-link">
+        <?php if (tienePermiso('modulo_inicio')): // 2026-10-19: el rol Facturación no lo tiene ?>
+        <a href="<?php echo BASE_URL; ?>/inicio" class="nav-link">
             <i class="fa-solid fa-house"></i>
             <span>Inicio</span>
         </a>
+        <?php endif; ?>
 
         <!-- ---------------------------------------------------------------------------------
              LOS MÓDULOS. Cada uno va envuelto en su `if (tienePermiso(...))`, y no en un

@@ -859,6 +859,55 @@ $pdo->exec(
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci"
 );
 
+// posiciones_reporte_temporal (2026-10-27): la vista temporal del plano de Posiciones (el "Reporte De
+// Ubicaciones": Libre/Ocupado y la empresa de cada ubicación). Vacía = el plano muestra las estibas.
+$pdo->exec(
+    "CREATE TABLE IF NOT EXISTS posiciones_reporte_temporal (
+        `ubicacion` varchar(20) NOT NULL COMMENT 'R1M1N1A1',
+        `rack` tinyint(3) unsigned NOT NULL,
+        `modulo` tinyint(3) unsigned NOT NULL,
+        `nivel` tinyint(3) unsigned NOT NULL,
+        `lugar` char(2) NOT NULL,
+        `ocupada` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Estado del Excel: 1 = Ocupado (se ve Disponible), 0 = Libre',
+        `empresa` varchar(60) DEFAULT NULL COMMENT 'A quién pertenece la posición',
+        `archivo` varchar(200) DEFAULT NULL,
+        `cargado_el` timestamp NOT NULL DEFAULT current_timestamp(),
+        PRIMARY KEY (`ubicacion`),
+        KEY `rack` (`rack`, `modulo`, `nivel`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='Vista temporal del plano: el Reporte de Ubicaciones (no toca posiciones ni estibas)'"
+);
+
+// consolidado_ordenes_resumen (2026-10-22): la hoja Resumen del Consolidado, una fila por orden de
+// compra: cuándo se originó (Fecha envío OC) y entre qué fechas hay que entregarla.
+$pdo->exec(
+    "CREATE TABLE IF NOT EXISTS consolidado_ordenes_resumen (
+        `orden_compra` varchar(40) NOT NULL,
+        `id_carga` int(11) DEFAULT NULL,
+        `cliente` varchar(40) DEFAULT NULL,
+        `pedido_sap` varchar(40) DEFAULT NULL,
+        `fecha_minima` date DEFAULT NULL COMMENT 'Desde cuándo se puede entregar',
+        `fecha_maxima` date DEFAULT NULL COMMENT 'Hasta cuándo: el plazo para despachar',
+        `fecha_envio_oc` date DEFAULT NULL COMMENT 'Cuándo se originó el pedido',
+        `nombre_pdv` varchar(120) DEFAULT NULL,
+        `fecha_carga` timestamp NOT NULL DEFAULT current_timestamp(),
+        PRIMARY KEY (`orden_compra`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci"
+);
+
+// consolidado_mr_cumplidos (2026-10-16): el PDF de la factura cumplida de cada factura del Consolidado MR
+// (el archivo va a cumplidos/ o a storage/app/cumplidos; acá, qué archivo es de qué factura).
+$pdo->exec(
+    "CREATE TABLE IF NOT EXISTS consolidado_mr_cumplidos (
+        `factura` varchar(30) NOT NULL COMMENT 'Factura de SAP, la llave del Consolidado MR',
+        `archivo` varchar(120) NOT NULL COMMENT 'Nombre del PDF en la carpeta de cumplidos',
+        `nombre_original` varchar(255) NOT NULL,
+        `tamano` int(11) NOT NULL DEFAULT 0,
+        `id_usuario` int(11) DEFAULT NULL,
+        `fecha_subida` timestamp NOT NULL DEFAULT current_timestamp(),
+        PRIMARY KEY (`factura`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci"
+);
+
 // consolidado_mr_estados_manuales (2026-10-07): el estado y la fecha de entrega puestos a mano a una
 // factura. Mandan sobre el reporte de la transportadora; vacíos, la fila se borra.
 $pdo->exec(
@@ -1190,7 +1239,12 @@ $pdo->exec(
 );
 // La estiba de antes de Administrar Productos (con su propio SKU, lote y estado) pasa a apuntar a
 // su producto. Solo se cambia vacía: con estibas cargadas habría que pasarlas a mano.
-$columnasEstiba = $pdo->query("SHOW COLUMNS FROM posiciones_estibas")->fetchAll(PDO::FETCH_COLUMN);
+// En una base nueva la tabla todavía no existe: sin esta revisión, SHOW COLUMNS cortaba la
+// instalación desde cero con "Table doesn't exist".
+$existeTablaEstibas = $pdo->query("SHOW TABLES LIKE 'posiciones_estibas'")->fetchColumn() !== false;
+$columnasEstiba = $existeTablaEstibas
+    ? $pdo->query("SHOW COLUMNS FROM posiciones_estibas")->fetchAll(PDO::FETCH_COLUMN)
+    : [];
 if (in_array('sku', $columnasEstiba, true)) {
     if ((int) $pdo->query("SELECT COUNT(*) FROM posiciones_estibas")->fetchColumn() === 0) {
         $pdo->exec("DROP TABLE posiciones_estibas");
@@ -1244,6 +1298,8 @@ $roles = [
     1 => ['Administrador', 'Acceso completo al sistema.'],
     // Solo mira: el Inicio y el Consolidado MR, sin cargar ni borrar nada y sin editar su perfil.
     2 => ['Visitante', 'Solo consulta el Inicio y el Consolidado MR.'],
+    // 2026-10-19: solo Enlazar facturas; agrega enlaces pero no los cambia ni los quita.
+    3 => ['Facturación', 'Solo Enlazar facturas: agrega el responsable de empaque de cada factura; no cambia ni quita enlaces.'],
 ];
 
 echo "\n== Roles ==\n";
@@ -1296,11 +1352,16 @@ $permisos = [
     'modulo_usuarios'            => 'Administrar usuarios: crear, editar y eliminar las cuentas que entran al sistema.',
     'usuarios_backup'            => 'Descargar el backup de la base de datos desde Administrar usuarios.',
     'modulo_chatbot'             => 'Usar el asistente MonteBot (consultas con IA; cada pregunta cuesta dinero).',
+    // 2026-10-19, con el rol Facturación:
+    'modulo_inicio'              => 'Ver el Inicio (el resumen del sistema). Los roles sin él entran directo a su módulo.',
+    'enlazar_facturas_editar'    => 'Cambiar el responsable de una factura que ya está enlazada (volver a enlazarla).',
+    'enlazar_facturas_quitar'    => 'Quitar el enlace de una factura (dejarla sin responsable de empaque).',
 ];
 
 $permisosPorRol = [
-    1 => ['modulo_consolidados', 'modulo_maestro', 'modulo_picking', 'modulo_personal', 'modulo_historial', 'modulo_rotulos', 'modulo_cajas_punto_venta', 'modulo_ordenes_compra', 'modulo_seguimiento', 'modulo_consolidado_mr', 'consolidado_mr_editar', 'perfil_editar', 'consolidados_eliminar_todo', 'seguimiento_eliminar_todo', 'modulo_enlazar_facturas', 'modulo_pedidos', 'pedidos_editar', 'modulo_posiciones', 'posiciones_crear', 'posiciones_mover_estibas', 'posiciones_editar_detalle', 'posiciones_llevar_a_picking', 'modulo_productos', 'productos_editar', 'modulo_formato_conciliador', 'formato_conciliador_registrar', 'modulo_notificaciones', 'notificaciones_vencimiento', 'notificaciones_productos_nuevos', 'modulo_trazabilidad', 'modulo_rendimiento', 'modulo_usuarios', 'usuarios_backup', 'modulo_chatbot'],
-    2 => ['modulo_consolidado_mr'],
+    1 => ['modulo_consolidados', 'modulo_maestro', 'modulo_picking', 'modulo_personal', 'modulo_historial', 'modulo_rotulos', 'modulo_cajas_punto_venta', 'modulo_ordenes_compra', 'modulo_seguimiento', 'modulo_consolidado_mr', 'consolidado_mr_editar', 'perfil_editar', 'consolidados_eliminar_todo', 'seguimiento_eliminar_todo', 'modulo_enlazar_facturas', 'modulo_pedidos', 'pedidos_editar', 'modulo_posiciones', 'posiciones_crear', 'posiciones_mover_estibas', 'posiciones_editar_detalle', 'posiciones_llevar_a_picking', 'modulo_productos', 'productos_editar', 'modulo_formato_conciliador', 'formato_conciliador_registrar', 'modulo_notificaciones', 'notificaciones_vencimiento', 'notificaciones_productos_nuevos', 'modulo_trazabilidad', 'modulo_rendimiento', 'modulo_usuarios', 'usuarios_backup', 'modulo_chatbot', 'modulo_inicio', 'enlazar_facturas_editar', 'enlazar_facturas_quitar'],
+    2 => ['modulo_consolidado_mr', 'modulo_inicio'],
+    3 => ['modulo_enlazar_facturas'],
 ];
 
 if ($permisos) {

@@ -16,6 +16,7 @@ require_once __DIR__ . '/../../config/auth_guard.php';
 require_once __DIR__ . '/../../config/permisos.php';
 require_once __DIR__ . '/../../config/mensajes.php';
 require_once __DIR__ . '/model_posiciones.php';
+require_once __DIR__ . '/helper_plano_posiciones.php';   // la vista temporal del plano (2026-10-27)
 
 $vista = BASE_URL . '/posiciones';
 
@@ -65,6 +66,8 @@ $permiso = [
     'crear' => 'posiciones_crear', 'actualizar' => 'posiciones_crear', 'eliminar' => 'posiciones_crear', 'importar' => 'posiciones_crear',
     'agregar_estiba' => 'posiciones_mover_estibas', 'sacar_estiba' => 'posiciones_mover_estibas',
     'llevar_a_picking' => 'posiciones_mover_estibas', 'actualizar_estiba' => 'posiciones_editar_detalle',
+    // La vista temporal del Reporte de Ubicaciones (2026-10-27).
+    'cargar_reporte_temporal' => 'posiciones_crear', 'quitar_reporte_temporal' => 'posiciones_crear',
 ][$accion] ?? null;
 if ($permiso === null) {
     header("Location: {$vista}");
@@ -104,6 +107,19 @@ switch ($accion) {
         } else {
             $r = importarPosiciones($pdo, $archivo['tmp_name']);
         }
+        break;
+    case 'cargar_reporte_temporal':
+        $archivo = $_FILES['archivo'] ?? null;
+        if (!$archivo || $archivo['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($archivo['tmp_name'])) {
+            $r = ['exito' => false, 'mensaje' => textoErrorConRecomendacion(explicarErrorDeSubida($archivo['error'] ?? UPLOAD_ERR_NO_FILE))];
+        } elseif (!in_array(strtolower(pathinfo($archivo['name'], PATHINFO_EXTENSION)), ['xlsx', 'xls'], true)) {
+            $r = ['exito' => false, 'mensaje' => 'El archivo tiene que ser un Excel (.xlsx o .xls).'];
+        } else {
+            $r = cargarReporteTemporalPosiciones($pdo, $archivo['tmp_name'], $archivo['name']);
+        }
+        break;
+    case 'quitar_reporte_temporal':
+        $r = quitarReporteTemporalPosiciones($pdo);
         break;
     case 'agregar_estiba':
         $r = agregarEstibaPosicion($pdo, $id, $_POST, $usuario);

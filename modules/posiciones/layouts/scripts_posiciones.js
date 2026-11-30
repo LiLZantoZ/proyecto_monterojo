@@ -296,10 +296,102 @@
     // EL PLANO (2026-10-13): tocar una celda abre el MISMO modal que su tarjeta (lleva el mismo data-posicion).
     var plano = document.querySelector('.plano-posiciones');
     if (plano) {
+        // Justo después de abrirse sola (por la espera), el clic que suelta el dedo no la vuelve a abrir.
+        var recienAbierta = 0;
         plano.addEventListener('click', function (e) {
+            if (Date.now() - recienAbierta < 600) { return; }
             var celda = e.target.closest('.plano-celda[data-posicion]');
             var p = celda ? datos(celda) : null;
             if (p && form) { abrirDetalle(p); }
         });
+
+        // ABRIR SOLO, ESPERANDO (2026-10-14, pedido del usuario): con el mouse quieto 2 segundos sobre una
+        // celda (PC) o con el dedo apoyado 2 segundos (tablet), se abren los detalles de la posición.
+        // Mientras tanto la celda muestra una barra que se llena (.plano-celda-esperando, ver
+        // posiciones.css): si el cursor sale, el dedo se levanta o se arrastra, se cancela.
+        var ESPERA_MS = 2000;
+        var espera = { celda: null, temporizador: null, x: 0, y: 0 };
+        function cancelarEspera() {
+            clearTimeout(espera.temporizador);
+            if (espera.celda) { espera.celda.classList.remove('plano-celda-esperando'); }
+            espera.celda = null;
+        }
+        function empezarEspera(celda, ev) {
+            if (espera.celda === celda) { return; }
+            cancelarEspera();
+            var p = datos(celda);
+            // Con un modal o un aviso ya abierto, no se abre otro encima.
+            if (!p || !form || document.querySelector('.modal-fondo.active, .dialogo-fondo')) { return; }
+            espera.celda = celda;
+            espera.x = ev.clientX; espera.y = ev.clientY;
+            celda.style.setProperty('--espera-plano', ESPERA_MS + 'ms');
+            celda.classList.add('plano-celda-esperando');
+            espera.temporizador = setTimeout(function () {
+                cancelarEspera();
+                recienAbierta = Date.now();
+                abrirDetalle(p);
+            }, ESPERA_MS);
+        }
+        plano.addEventListener('pointerover', function (e) {
+            if (e.pointerType !== 'mouse') { return; }
+            var celda = e.target.closest('.plano-celda[data-posicion]');
+            if (celda) { empezarEspera(celda, e); }
+        });
+        plano.addEventListener('pointerout', function (e) {
+            if (e.pointerType === 'mouse' && espera.celda && !espera.celda.contains(e.relatedTarget)) { cancelarEspera(); }
+        });
+        plano.addEventListener('pointerdown', function (e) {
+            if (e.pointerType === 'mouse') { return; }   // el mouse ya espera al pasar; un clic abre al instante
+            var celda = e.target.closest('.plano-celda[data-posicion]');
+            if (celda) { empezarEspera(celda, e); }
+        });
+        // El dedo que se mueve más de 10 px está desplazando el plano, no apoyado en la celda.
+        plano.addEventListener('pointermove', function (e) {
+            if (e.pointerType !== 'mouse' && espera.celda && Math.hypot(e.clientX - espera.x, e.clientY - espera.y) > 10) { cancelarEspera(); }
+        });
+        ['pointerup', 'pointercancel'].forEach(function (tipo) {
+            plano.addEventListener(tipo, function (e) { if (e.pointerType !== 'mouse') { cancelarEspera(); } });
+        });
+        // Mantener apretado en una tablet abre el menú del navegador (copiar, compartir…): en las celdas, no.
+        plano.addEventListener('contextmenu', function (e) {
+            if (e.target.closest('.plano-celda[data-posicion]')) { e.preventDefault(); }
+        });
+        window.addEventListener('scroll', cancelarEspera, { passive: true });
+
+        // LA BARRA DE RACKS CON "TODOS" (2026-10-14): queda fija arriba (CSS), marca el rack que se está
+        // viendo al bajar y cada botón baja con suavidad hasta su rack.
+        var barra = document.querySelector('.plano-racks-todos');
+        if (barra && 'IntersectionObserver' in window) {
+            var marcar = function (rack) {
+                // "en-vista" y no "activo": el activo es el filtro (Todos); este solo dice dónde se está.
+                barra.querySelectorAll('.btn-rack-plano[data-rack]').forEach(function (b) { b.classList.toggle('en-vista', b.dataset.rack === rack); });
+            };
+            var visibles = {};
+            var obs = new IntersectionObserver(function (entradas) {
+                entradas.forEach(function (en) { visibles[en.target.dataset.rack] = en.isIntersecting ? en.boundingClientRect.top : null; });
+                // El primero que asoma por arriba (el de más arriba entre los visibles).
+                var mejor = null;
+                Object.keys(visibles).forEach(function (r) { if (visibles[r] !== null && (mejor === null || visibles[r] < visibles[mejor])) { mejor = r; } });
+                if (mejor !== null) { marcar(mejor); }
+            }, { rootMargin: '-140px 0px -55% 0px' });
+            plano.querySelectorAll('.plano-rack[data-rack]').forEach(function (r) { obs.observe(r); });
+            barra.addEventListener('click', function (e) {
+                var b = e.target.closest('.btn-rack-plano[data-rack]');
+                var destino = b ? document.getElementById('plano-rack-' + b.dataset.rack) : null;
+                if (!destino) { return; }
+                e.preventDefault();
+                // Lo que se desplaza es el panel de contenido (.content-area), no la ventana: se baja ese, dejando
+                // lugar para la barra fija.
+                var panel = destino.parentElement;
+                while (panel && panel !== document.body && !/(auto|scroll)/.test(getComputedStyle(panel).overflowY)) { panel = panel.parentElement; }
+                var margen = barra.offsetHeight + 12;
+                if (panel && panel !== document.body) {
+                    panel.scrollTo({ top: panel.scrollTop + destino.getBoundingClientRect().top - panel.getBoundingClientRect().top - margen, behavior: 'smooth' });
+                } else {
+                    window.scrollTo({ top: window.scrollY + destino.getBoundingClientRect().top - margen, behavior: 'smooth' });
+                }
+                marcar(b.dataset.rack);
+            });
+        }
     }
 })();

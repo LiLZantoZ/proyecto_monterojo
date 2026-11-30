@@ -356,3 +356,99 @@ input[type="number"] {
         padding: 26px 20px;
     }
 }
+
+/* LA PORTADA DE PERFILES (2026-10-19): las tarjetas de la portada de Nutrium, con los colores de Monterojo.
+   Una por rol (ver perfilesDeIngreso); el color de cada una sale de --acento. */
+.login-portada { justify-content: center; }
+.portada-perfiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    gap: 14px;
+    margin-top: 18px;
+    text-align: left;
+}
+.perfil-tarjeta {
+    --acento: var(--vino);
+    --acento-suave: var(--vino-claro);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 20px 18px 16px;
+    background: var(--blanco);
+    border: 1px solid var(--borde);
+    border-radius: 14px;
+    text-decoration: none;
+    color: inherit;
+    position: relative;
+    overflow: hidden;
+    transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+.perfil-tarjeta::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 4px;
+    background: var(--acento);
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform .18s ease;
+}
+.perfil-tarjeta:hover,
+.perfil-tarjeta:focus-visible {
+    transform: translateY(-4px);
+    box-shadow: 0 12px 26px rgba(26, 15, 15, .16);
+    border-color: var(--acento);
+    outline: none;
+}
+.perfil-tarjeta:hover::before,
+.perfil-tarjeta:focus-visible::before { transform: scaleX(1); }
+.perfil-icono {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 46px;
+    height: 46px;
+    border-radius: 12px;
+    background: var(--acento-suave);
+    color: var(--acento);
+    font-size: 20px;
+    margin-bottom: 14px;
+    transition: background .18s ease, color .18s ease;
+}
+.perfil-tarjeta:hover .perfil-icono,
+.perfil-tarjeta:focus-visible .perfil-icono { background: var(--acento); color: #ffffff; }
+.perfil-nombre { display: block; font-size: 16px; font-weight: 800; color: var(--texto); line-height: 1.25; }
+.perfil-descripcion { display: block; font-size: 13px; line-height: 1.45; color: var(--texto-suave); margin-top: 6px; flex-grow: 1; }
+.perfil-entrar { display: inline-flex; align-items: center; gap: 6px; margin-top: 16px; font-size: 13px; font-weight: 800; color: var(--acento); }
+.perfil-entrar i { font-size: 11px; transition: transform .18s ease; }
+.perfil-tarjeta:hover .perfil-entrar i,
+.perfil-tarjeta:focus-visible .perfil-entrar i { transform: translateX(4px); }
+/* Un color por perfil: el vino de la marca para Administrador. */
+.perfil-visitante   { --acento: #44403c; --acento-suave: #ece9e6; }
+.perfil-facturacion { --acento: #1d6f42; --acento-suave: #e3f2e8; }
+.portada-aclaracion { display: flex; gap: 8px; align-items: flex-start; margin: 18px 0 0; font-size: 12.5px; color: var(--texto-suave); line-height: 1.45; }
+/* En el formulario: el perfil que se eligió y el regreso a la portada. */
+.perfil-elegido {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    align-self: flex-start;
+    margin-bottom: 14px;
+    padding: 6px 12px;
+    border: 1px solid var(--borde);
+    border-radius: 999px;
+    background: var(--crema);
+    color: var(--texto);
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: none;
+}
+.perfil-elegido span { color: var(--vino); font-weight: 600; }
+.perfil-elegido:hover { border-color: var(--vino); }
+/* Compactas: las tres tarjetas entran sin desplazar en una pantalla de laptop. */
+.login-portada .perfil-tarjeta { padding: 14px 16px 12px; }
+.login-portada .perfil-icono { width: 40px; height: 40px; font-size: 18px; margin-bottom: 8px; }
+.login-portada .perfil-entrar { margin-top: 8px; }
+.login-portada .portada-perfiles { gap: 10px; margin-top: 14px; }

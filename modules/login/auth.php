@@ -53,6 +53,12 @@ switch ($error) {
         $mensajeError = 'Inicia sesión para continuar.';
         break;
 }
+
+// LA PORTADA DE PERFILES (2026-10-19): se muestra al llegar; al tocar una tarjeta (?perfil=…), el formulario.
+// Con un aviso de por medio (?error= o un mensaje pendiente) va directo al formulario, que es donde se lee.
+$perfiles       = perfilesDeIngreso();
+$perfilElegido  = $perfiles[$_GET['perfil'] ?? ''] ?? null;
+$mostrarPortada = !$perfilElegido && $error === '' && empty($_SESSION['mensaje_flash']);
 ?>
 <!DOCTYPE html>
 <html lang="es">
@@ -90,7 +96,31 @@ switch ($error) {
         </div>
     </aside>
 
+    <?php if ($mostrarPortada): ?>
+    <!-- LA PORTADA DE PERFILES (2026-10-19): una tarjeta por rol; todas llevan al mismo formulario. -->
+    <div class="login-formulario login-portada">
+        <h2>Elegí tu perfil</h2>
+        <p class="login-subtitulo">para iniciar sesión</p>
+        <nav class="portada-perfiles" aria-label="Perfiles del sistema">
+            <?php foreach ($perfiles as $clave => $perfil): ?>
+                <a class="perfil-tarjeta perfil-<?php echo $clave; ?>" href="<?php echo URL_LOGIN . '?perfil=' . $clave; ?>">
+                    <span class="perfil-icono"><i class="fa-solid <?php echo $perfil['icono']; ?>"></i></span>
+                    <span class="perfil-nombre"><?php echo htmlspecialchars($perfil['nombre']); ?></span>
+                    <span class="perfil-descripcion"><?php echo htmlspecialchars($perfil['descripcion']); ?></span>
+                    <span class="perfil-entrar">Entrar <i class="fa-solid fa-arrow-right"></i></span>
+                </a>
+            <?php endforeach; ?>
+        </nav>
+        <p class="portada-aclaracion"><i class="fa-solid fa-circle-info"></i> Todos los perfiles entran por el mismo formulario: tu acceso lo define tu cédula.</p>
+    </div>
+    <?php else: ?>
     <div class="login-formulario">
+        <?php if ($perfilElegido): ?>
+            <a class="perfil-elegido" href="<?php echo URL_LOGIN; ?>" title="Volver a elegir el perfil">
+                <i class="fa-solid <?php echo $perfilElegido['icono']; ?>"></i> <?php echo htmlspecialchars($perfilElegido['nombre']); ?>
+                <span><i class="fa-solid fa-arrow-left"></i> Cambiar perfil</span>
+            </a>
+        <?php endif; ?>
         <h2>Iniciar sesión</h2>
         <p class="login-subtitulo">Ingresa tus credenciales para continuar</p>
 
@@ -112,7 +142,7 @@ switch ($error) {
                 <label for="cedula">Cédula</label>
                 <div class="campo-con-icono">
                     <i class="fa-solid fa-id-card"></i>
-                    <input type="number" id="cedula" name="cedula_usuario" required
+                    <input type="text" id="cedula" name="cedula_usuario" required
                            placeholder="Ingresa tu cédula" autocomplete="off" autofocus>
                 </div>
             </div>
@@ -143,9 +173,11 @@ switch ($error) {
             </button>
         </form>
     </div>
+    <?php endif; ?>
 
     <script>
     (function () {
+        if (!document.getElementById('formLogin')) { return; }   // la portada no tiene formulario
         var cedula     = document.getElementById('cedula');
         var clave      = document.getElementById('password');
         var verClave   = document.getElementById('btnVerClave');

@@ -6,3 +6,6 @@ vendor/
 temp/*
 !temp/.htaccess
 config/chatbot_config.php
+
+# Los PDF de las facturas cumplidas del Consolidado MR (2026-10-16): documentos de clientes, no código.
+/cumplidos/

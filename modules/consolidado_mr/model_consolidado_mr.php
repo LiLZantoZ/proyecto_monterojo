@@ -741,10 +741,12 @@ function facturasConEnvioMr($pdo, array $filtros = []) {
     $manuales = transportadorasManualesMr($pdo, array_column($todas, 'factura'));
     $estadosManuales = estadosManualesMr($pdo, array_column($todas, 'factura'));   // 2026-10-07
     $responsables = responsablesMr($pdo);
+    $cumplidos    = cumplidosMr($pdo);   // el PDF de la factura cumplida (2026-10-16)
     $contado      = contadoMr($pdo);
     foreach ($todas as &$f) {
         $f['envio'] = aplicarEstadoManualMr(envioDeFacturaMr($f, $guias, $manuales), $estadosManuales[(string) $f['factura']] ?? null);
         $f['responsable'] = $responsables[(string) $f['factura']] ?? null;
+        $f['cumplido']    = $cumplidos[(string) $f['factura']] ?? null;
         $f['contado'] = $contado[(string) $f['factura']] ?? null;
     }
     unset($f);
@@ -1587,7 +1589,7 @@ function escribirExcelConsolidadoMr($pdo, $pestana, array $filtros, $ruta) {
     if ($pestana === 'anuladas') {
         $enc[] = 'Anulada';
     }
-    $enc = array_merge($enc, ['De contado', 'Guía', 'Transportador', 'Estado', 'Semáforo', 'Fecha entrega', 'Responsable de empaque']);
+    $enc = array_merge($enc, ['De contado', 'Guía', 'Transportador', 'Estado', 'Semáforo', 'Fecha entrega', 'Responsable de empaque', 'Factura cumplida']);
     $hoja->fromArray($enc, null, 'A1');
     $ultima = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(count($enc));
 
@@ -1606,6 +1608,7 @@ function escribirExcelConsolidadoMr($pdo, $pestana, array $filtros, $ruta) {
             esDeContadoMr($f) ? 'Sí' : 'No', $e['origen'] === 'guia' ? (string) $e['guia'] : '', (string) ($e['transportadora'] ?? ''),
             (string) ($e['estado'] ?? ''), $grupos[$e['grupo']] ?? '', $fecha($e['fecha_entrega'] ?? null),
             !empty($f['responsable']) ? $f['responsable']['nombre'] : 'Sin responsable',
+            !empty($f['cumplido']) ? 'Sí' : 'No',
         ]);
         $hoja->fromArray($fila, null, "A{$i}");
         // Los códigos como texto, para que Excel no les quite ceros ni los pase a notación científica.
@@ -1626,11 +1629,123 @@ function escribirExcelConsolidadoMr($pdo, $pestana, array $filtros, $ruta) {
     $hoja->getStyle("A1:{$ultima}1")->getFill()->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)->getStartColor()->setRGB('111111');
     $anchos = ['Factura' => 15, 'Pedido' => 13, 'Orden de compra' => 18, 'Fecha factura' => 13, 'Solicitud' => 11, 'Cliente' => 38, 'Ciudad' => 18,
                'Valor neto' => 16, 'Anulada' => 9, 'De contado' => 11, 'Guía' => 16, 'Transportador' => 16, 'Estado' => 24, 'Semáforo' => 12,
-               'Fecha entrega' => 13, 'Responsable de empaque' => 26];
+               'Fecha entrega' => 13, 'Responsable de empaque' => 26, 'Factura cumplida' => 15];
     foreach ($enc as $c => $nombre) {
         $hoja->getColumnDimensionByColumn($c + 1)->setWidth($anchos[$nombre] ?? 14);
     }
     $hoja->freezePane('A2');
     $hoja->setAutoFilter("A1:{$ultima}" . max(1, $i - 1));
     (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($libro))->save($ruta);
+}
+
+// =================================================================================================
+// FACTURAS CUMPLIDAS (2026-10-16, pedido del usuario)
+//
+// El PDF de la factura cumplida (la que vuelve firmada y sellada por el cliente) de cada factura del
+// Consolidado MR: se sube desde la columna "Facturas cumplidas", se ve en la misma pantalla y se puede
+// eliminar para subir otro. Una factura tiene a lo sumo un PDF.
+//
+// Los archivos NO quedan en una carpeta pública: en el sistema anterior van a cumplidos/ (cerrada en el
+// .htaccess) y en Laravel a storage/app/cumplidos. Se ven solo a través del controlador, que revisa el
+// permiso del módulo. La tabla consolidado_mr_cumplidos dice qué archivo es de qué factura.
+// =================================================================================================
+
+const MR_CUMPLIDO_MAXIMO = 15 * 1024 * 1024;   // 15 MB: una factura escaneada pesa mucho menos
+
+/** La carpeta de los PDF (la crea si no existe). */
+function carpetaCumplidosMr() {
+    $carpeta = function_exists('storage_path') ? storage_path('app/cumplidos') : dirname(__DIR__, 2) . '/cumplidos';
+    if (!is_dir($carpeta)) {
+        @mkdir($carpeta, 0775, true);
+    }
+    return $carpeta;
+}
+
+/** Los PDF subidos: [factura => ['archivo', 'nombre_original', 'tamano', 'fecha_subida', 'subido_por']]. */
+function cumplidosMr($pdo) {
+    $mapa = [];
+    try {
+        $st = $pdo->query("SELECT c.factura, c.archivo, c.nombre_original, c.tamano, c.fecha_subida, u.nombre_usuario AS subido_por
+                             FROM consolidado_mr_cumplidos c LEFT JOIN usuarios u ON u.id_usuario = c.id_usuario");
+        foreach ($st as $r) {
+            $mapa[(string) $r['factura']] = $r;
+        }
+    } catch (PDOException $e) {
+        error_log('No se pudieron leer las facturas cumplidas: ' . $e->getMessage());
+    }
+    return $mapa;
+}
+
+/** La ruta en disco del PDF de una factura, o null. */
+function rutaCumplidoMr($pdo, $factura) {
+    $st = $pdo->prepare("SELECT archivo, nombre_original FROM consolidado_mr_cumplidos WHERE factura = ?");
+    $st->execute([(string) $factura]);
+    $r = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$r) {
+        return null;
+    }
+    $ruta = carpetaCumplidosMr() . '/' . basename($r['archivo']);
+    return is_file($ruta) ? ['ruta' => $ruta, 'nombre' => $r['nombre_original']] : null;
+}
+
+/**
+ * Guarda el PDF de una factura. $mover(origen, destino) mueve el archivo subido (move_uploaded_file en
+ * el sistema anterior, el UploadedFile en Laravel). Devuelve ['exito', 'mensaje', 'cumplido' => datos].
+ */
+function guardarCumplidoMr($pdo, $factura, $rutaTemporal, $nombreOriginal, $tamano, callable $mover, $idUsuario) {
+    $factura = codigoLimpio($factura, 30);
+    $st = $pdo->prepare("SELECT referencia FROM consolidado_mr WHERE factura = ? LIMIT 1");
+    $st->execute([(string) $factura]);
+    $referencia = $st->fetchColumn();
+    if ($factura === null || $referencia === false) {
+        return ['exito' => false, 'mensaje' => 'Esa factura ya no está en el Consolidado MR. Recomendación: recargá la página (F5).'];
+    }
+    $numero = $referencia !== null && $referencia !== '' ? $referencia : $factura;
+    if ((int) $tamano <= 0) {
+        return ['exito' => false, 'mensaje' => 'El archivo llegó vacío. Recomendación: revisá el PDF y volvé a subirlo.'];
+    }
+    if ((int) $tamano > MR_CUMPLIDO_MAXIMO) {
+        return ['exito' => false, 'mensaje' => 'El PDF pesa más de 15 MB. Recomendación: escanealo con menos resolución (150 ppp alcanza) o comprimilo antes de subirlo.'];
+    }
+    // Que sea un PDF de verdad, no solo que se llame .pdf: los PDF empiezan con "%PDF-".
+    $inicio = (string) @file_get_contents($rutaTemporal, false, null, 0, 1024);
+    if (strpos($inicio, '%PDF-') === false) {
+        return ['exito' => false, 'mensaje' => 'El archivo no es un PDF. Recomendación: guardá o escaneá la factura cumplida como PDF y subila de nuevo.'];
+    }
+    $st = $pdo->prepare("SELECT 1 FROM consolidado_mr_cumplidos WHERE factura = ?");
+    $st->execute([(string) $factura]);
+    if ($st->fetchColumn()) {
+        return ['exito' => false, 'mensaje' => "La factura {$numero} ya tiene su PDF. Recomendación: eliminá el que está y después subí el nuevo."];
+    }
+
+    $archivo = preg_replace('/[^A-Za-z0-9]/', '', $factura) . '_' . bin2hex(random_bytes(6)) . '.pdf';
+    $destino = carpetaCumplidosMr() . '/' . $archivo;
+    if (!$mover($rutaTemporal, $destino) || !is_file($destino)) {
+        return ['exito' => false, 'mensaje' => 'El servidor no pudo guardar el PDF. Recomendación: volvé a intentarlo; si sigue, avisale al administrador (puede que falte espacio en el disco).'];
+    }
+    $nombre = mb_substr(trim((string) $nombreOriginal) !== '' ? basename((string) $nombreOriginal) : "factura_{$numero}.pdf", 0, 255);
+    try {
+        $pdo->prepare("INSERT INTO consolidado_mr_cumplidos (factura, archivo, nombre_original, tamano, id_usuario) VALUES (?, ?, ?, ?, ?)")
+            ->execute([$factura, $archivo, $nombre, (int) $tamano, $idUsuario]);
+    } catch (PDOException $e) {
+        @unlink($destino);
+        return ['exito' => false, 'mensaje' => conDetalleDeError('No se pudo guardar la factura cumplida.', $e)];
+    }
+    return ['exito' => true, 'mensaje' => "Factura {$numero}: factura cumplida subida ({$nombre}).",
+            'cumplido' => ['nombre' => $nombre, 'tamano' => (int) $tamano, 'fecha' => date('d/m/Y H:i')]];
+}
+
+/** Elimina el PDF de una factura (para poder subir otro). */
+function eliminarCumplidoMr($pdo, $factura) {
+    $st = $pdo->prepare("SELECT c.archivo, c.nombre_original, m.referencia FROM consolidado_mr_cumplidos c
+                           LEFT JOIN consolidado_mr m ON m.factura = c.factura WHERE c.factura = ? LIMIT 1");
+    $st->execute([(string) $factura]);
+    $r = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$r) {
+        return ['exito' => false, 'mensaje' => 'Esa factura ya no tiene PDF. Recomendación: recargá la página (F5).'];
+    }
+    $pdo->prepare("DELETE FROM consolidado_mr_cumplidos WHERE factura = ?")->execute([(string) $factura]);
+    @unlink(carpetaCumplidosMr() . '/' . basename($r['archivo']));
+    $numero = ($r['referencia'] ?? '') !== '' ? $r['referencia'] : $factura;
+    return ['exito' => true, 'mensaje' => "Factura {$numero}: se eliminó la factura cumplida ({$r['nombre_original']})."];
 }

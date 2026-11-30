@@ -524,3 +524,63 @@ a.stat-pill:hover { transform: translateY(-1px); }
 /* Filtrar en el plano apaga lo que no coincide en vez de quitarlo: la forma del rack es el dato. */
 .plano-celda-atenuada { opacity: .18; }
 .plano-celda-atenuada:hover { opacity: .6; }
+
+/* ABRIR SOLO, ESPERANDO (2026-10-14): mientras el mouse está quieto encima (PC) o el dedo apoyado
+   (tablet), una barra se llena de abajo en los 2 segundos que faltan para abrir los detalles. La duración
+   la pone el JS (--espera-plano). Sin selección de texto ni menú del navegador al mantener apretado. */
+.plano-celda[data-posicion] {
+    position: relative;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+    touch-action: manipulation;
+}
+.plano-celda-esperando::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 0;
+    background: var(--vino);
+    opacity: .55;
+    animation: plano-espera var(--espera-plano, 2000ms) linear forwards;
+    pointer-events: none;
+}
+@keyframes plano-espera {
+    from { height: 0; }
+    to   { height: 100%; }
+}
+
+/* LOS 8 RACKS CON "TODOS" (2026-10-14): la barra de racks queda fija arriba al bajar (marca el rack que
+   se ve y salta a cada uno, ver scripts_posiciones.js); cada rack deja lugar para la barra al saltar. */
+.plano-racks {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    padding: 10px 0;
+    margin-bottom: 4px;
+    background: var(--blanco);
+}
+.plano-racks-todos { box-shadow: 0 6px 10px -8px rgba(0, 0, 0, .25); }
+.btn-rack-todos i { margin-right: 2px; }
+.plano-lista-racks { display: flex; flex-direction: column; gap: 18px; }
+.plano-rack { scroll-margin-top: 80px; }
+.btn-rack-plano.en-vista { border-color: var(--vino); color: var(--vino); background: var(--vino-claro); }
+/* En un solo renglón: si no entran todos los botones, la barra se desliza de costado (tablet, pantallas chicas). */
+.plano-racks { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+.plano-racks .btn-rack-plano { flex-shrink: 0; white-space: nowrap; }
+.plano-racks { gap: 6px; }
+.plano-racks .btn-rack-plano { padding: 7px 11px; }
+
+/* LA VISTA TEMPORAL DEL REPORTE DE UBICACIONES (2026-10-27): el aviso de arriba del plano y la celda con
+   la EMPRESA en vez del SKU (Monterojo, Bary, Tostao, ZEV). Solo dos colores: Libre y Disponible. La
+   celda no abre el modal (no es una posición del sistema): el detalle va en el globito del mouse. */
+.aviso-reporte-temporal { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.aviso-reporte-temporal > div { flex: 1 1 320px; }
+.aviso-reporte-temporal .aviso-reporte-form { margin: 0; }
+.plano-celda.plano-celda-reporte { cursor: default; font-size: 8.5px; letter-spacing: -.3px; line-height: 1.05; padding: 1px 0; }
+/* El nombre puede ir en dos renglones ("Monte-rojo", ver empresaPartidaPlano). */
+.plano-celda-reporte .plano-celda-texto { white-space: normal; hyphens: manual; overflow-wrap: anywhere; text-align: center; text-overflow: clip; }
+.plano-celda.plano-celda-reporte:hover { transform: none; }
+.plano-celda.plano-celda-reporte.plano-celda-libre { color: var(--texto-suave); font-weight: 700; }

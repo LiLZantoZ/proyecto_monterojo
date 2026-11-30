@@ -29,11 +29,13 @@ RewriteRule "(^|/)\.git/" - [F,L]
 # .vscode/ la configuración del editor.
 # backups/ los backups de la base que descarga Administrar usuarios (2026-10-06): la base entera,
 #          con las contraseñas cifradas de todas las cuentas.
+# cumplidos/ los PDF de las facturas cumplidas del Consolidado MR (2026-10-16): se ven solo por el
+#          controlador, que revisa el permiso.
 #
 # Se cierran con una regla y no con un .htaccess adentro de cada una porque vendor/ se reemplaza
 # entero con cada "composer install", y un archivo puesto ahí se perdería sin que nadie lo note.
 # -----------------------------------------------------------------------------------------------
-RewriteRule "^(vendor|logs|backups|\.vscode)(/|$)" - [F,L,NC]
+RewriteRule "^(vendor|logs|backups|cumplidos|\.vscode)(/|$)" - [F,L,NC]
 
 # -----------------------------------------------------------------------------------------------
 # EL ENRUTADOR (2026-09-14)

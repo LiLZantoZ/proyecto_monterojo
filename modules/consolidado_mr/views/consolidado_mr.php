@@ -355,6 +355,7 @@ $hastaFila = min($pagina * CONSOLIDADO_MR_POR_PAGINA, $totalFilas);
                                 <th>Estado</th>
                                 <th class="num">Fecha entrega</th>
                                 <th>Responsable de empaque</th>
+                                <th class="centro">Facturas cumplidas</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -476,6 +477,20 @@ $hastaFila = min($pagina * CONSOLIDADO_MR_POR_PAGINA, $totalFilas);
                                             <span class="sin-responsable" title="Ninguna persona enlazada: hacelo en Enlazar facturas">Sin responsable</span>
                                         <?php endif; ?>
                                     </td>
+                                    <?php // FACTURAS CUMPLIDAS (2026-10-16): el PDF de la factura cumplida: ver, eliminar o subir. ?>
+                                    <td class="centro celda-cumplido" data-factura="<?php echo $esc($f['factura']); ?>" data-numero="<?php echo $esc($numero); ?>">
+                                        <?php if (!empty($f['cumplido'])): $cum = $f['cumplido']; ?>
+                                            <button type="button" class="btn-cumplido btn-ver-cumplido" data-nombre="<?php echo $esc($cum['nombre_original']); ?>"
+                                                    title="<?php echo $esc($cum['nombre_original'] . ' · subida' . ($cum['subido_por'] ? ' por ' . $cum['subido_por'] : '') . ' el ' . date('d/m/Y H:i', strtotime($cum['fecha_subida']))); ?>"><i class="fa-solid fa-file-pdf"></i> Ver</button>
+                                            <?php if ($puedeEditar): ?>
+                                                <button type="button" class="btn-cumplido btn-eliminar-cumplido" title="Eliminar la factura cumplida para subir otra" aria-label="Eliminar la factura cumplida de <?php echo $esc($numero); ?>"><i class="fa-solid fa-trash-can"></i></button>
+                                            <?php endif; ?>
+                                        <?php elseif ($puedeEditar): ?>
+                                            <label class="btn-cumplido btn-subir-cumplido" title="Subir el PDF de la factura cumplida"><i class="fa-solid fa-upload"></i> Subir PDF<input type="file" class="cumplido-archivo" accept="application/pdf,.pdf" hidden></label>
+                                        <?php else: ?>
+                                            <?php echo $faltante; ?>
+                                        <?php endif; ?>
+                                    </td>
                                 </tr>
                             <?php endforeach; ?>
                         </tbody>
@@ -486,7 +501,7 @@ $hastaFila = min($pagina * CONSOLIDADO_MR_POR_PAGINA, $totalFilas);
                                     <span class="total-nota">(<?php echo $mil($totalFilas); ?> <?php echo $totalFilas === 1 ? 'factura' : 'facturas'; ?>, todo el filtro)</span>
                                 </td>
                                 <td class="num total-monto"><?php echo $esc($plata($totales['valor'])); ?></td>
-                                <td colspan="<?php echo $pestana === 'anuladas' ? 7 : 6; ?>"></td>
+                                <td colspan="<?php echo $pestana === 'anuladas' ? 8 : 7; ?>"></td>
                             </tr>
                         </tfoot>
                     </table>
@@ -854,6 +869,22 @@ $hastaFila = min($pagina * CONSOLIDADO_MR_POR_PAGINA, $totalFilas);
     };
 </script>
 <?php endif; ?>
+
+<!-- FACTURA CUMPLIDA (2026-10-16): el PDF se ve acá adentro, sin salir de la pantalla. -->
+<div class="modal-fondo" id="modal-cumplido" data-url="<?php echo $esc(BASE_URL . '/consolidado-mr/acciones?accion=ver_cumplido'); ?>">
+    <div class="modal-caja modal-cumplido">
+        <div class="modal-cabecera">
+            <h2><i class="fa-solid fa-file-pdf"></i> <span data-campo="titulo">Factura cumplida</span></h2>
+            <button type="button" class="modal-cerrar" data-cerrar aria-label="Cerrar">&times;</button>
+        </div>
+        <div class="modal-cuerpo cuerpo-cumplido"><iframe title="Factura cumplida" data-campo="visor"></iframe></div>
+        <div class="modal-pie">
+            <a class="btn" data-campo="pestana" target="_blank" rel="noopener"><i class="fa-solid fa-up-right-from-square"></i> Abrir en otra pestaña</a>
+            <a class="btn" data-campo="descargar"><i class="fa-solid fa-download"></i> Descargar</a>
+            <button type="button" class="btn btn-primario" data-cerrar>Cerrar</button>
+        </div>
+    </div>
+</div>
 
 <script src="<?php echo BASE_URL; ?>/assets/js/modales.js?v=<?php echo assetVersion(ROOT_PATH . '/assets/js/modales.js'); ?>"></script>
 <script src="<?php echo BASE_URL; ?>/modules/consolidado_mr/layouts/scripts_consolidado_mr.js?v=<?php echo assetVersion(ROOT_PATH . '/modules/consolidado_mr/layouts/scripts_consolidado_mr.js'); ?>"></script>

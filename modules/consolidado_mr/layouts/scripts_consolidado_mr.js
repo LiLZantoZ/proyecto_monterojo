@@ -312,3 +312,124 @@
 
     refrescarSeleccion();
 })();
+
+// -------------------------------------------------------------------------------------------------
+// FACTURAS CUMPLIDAS (2026-10-16, pedido del usuario): el PDF de cada factura. "Subir PDF" lo manda al
+// servidor sin recargar; "Ver" lo abre en una ventana de la misma pantalla; la papelera lo elimina (con
+// confirmación) para poder subir otro. Va aparte del bloque de arriba porque "Ver" también lo usa
+// quien solo consulta (sin permiso de edición no hay window.CONSOLIDADO_MR).
+// -------------------------------------------------------------------------------------------------
+(function () {
+    'use strict';
+
+    var modal = document.getElementById('modal-cumplido');
+    var tabla = document.querySelector('.tabla-mr');
+    if (!modal || !tabla) { return; }
+
+    var MAXIMO = 15 * 1024 * 1024;
+    var cfg = window.CONSOLIDADO_MR || null;
+    var campo = function (n) { return modal.querySelector('[data-campo="' + n + '"]'); };
+    var urlDe = function (factura, descargar) {
+        var base = modal.dataset.url;
+        return base + (base.indexOf('?') === -1 ? '?' : '&') + 'factura=' + encodeURIComponent(factura) + (descargar ? '&descargar=1' : '');
+    };
+    var avisar = function (texto, tipo) { if (window.Dialogo) { Dialogo.avisar(texto, tipo ? { tipo: tipo } : undefined); } };
+
+    function verPdf(celda, nombre) {
+        var factura = celda.dataset.factura;
+        campo('titulo').textContent = 'Factura cumplida · ' + (celda.dataset.numero || factura) + (nombre ? ' · ' + nombre : '');
+        campo('visor').src = urlDe(factura, false);
+        campo('pestana').href = urlDe(factura, false);
+        campo('descargar').href = urlDe(factura, true);
+        modal.classList.add('active');
+    }
+    // Al cerrar se vacía el visor: si no, el PDF anterior se ve un instante al abrir el siguiente.
+    modal.addEventListener('click', function (e) {
+        if (e.target === modal || e.target.closest('[data-cerrar]')) { campo('visor').src = 'about:blank'; }
+    });
+
+    // Cómo queda la celda: con PDF (Ver + eliminar) o sin (Subir PDF).
+    function pintar(celda, cumplido) {
+        celda.innerHTML = '';
+        if (cumplido) {
+            var ver = document.createElement('button');
+            ver.type = 'button';
+            ver.className = 'btn-cumplido btn-ver-cumplido';
+            ver.dataset.nombre = cumplido.nombre;
+            ver.title = cumplido.nombre + ' · subida el ' + cumplido.fecha;
+            ver.innerHTML = '<i class="fa-solid fa-file-pdf"></i> Ver';
+            celda.appendChild(ver);
+            if (cfg) {
+                var borrar = document.createElement('button');
+                borrar.type = 'button';
+                borrar.className = 'btn-cumplido btn-eliminar-cumplido';
+                borrar.title = 'Eliminar la factura cumplida para subir otra';
+                borrar.innerHTML = '<i class="fa-solid fa-trash-can"></i>';
+                celda.appendChild(document.createTextNode(' '));
+                celda.appendChild(borrar);
+            }
+        } else if (cfg) {
+            celda.innerHTML = '<label class="btn-cumplido btn-subir-cumplido" title="Subir el PDF de la factura cumplida">'
+                + '<i class="fa-solid fa-upload"></i> Subir PDF<input type="file" class="cumplido-archivo" accept="application/pdf,.pdf" hidden></label>';
+        } else {
+            celda.textContent = '—';
+        }
+    }
+
+    tabla.addEventListener('click', function (e) {
+        var celda = e.target.closest('.celda-cumplido');
+        if (!celda) { return; }
+        var ver = e.target.closest('.btn-ver-cumplido');
+        if (ver) { verPdf(celda, ver.dataset.nombre); return; }
+
+        var borrar = e.target.closest('.btn-eliminar-cumplido');
+        if (!borrar || !cfg) { return; }
+        Dialogo.confirmar('¿Eliminar la factura cumplida de la factura ' + (celda.dataset.numero || celda.dataset.factura)
+            + '? Después podés subir otra.', { titulo: 'Eliminar factura cumplida', aceptar: 'Sí, eliminar', peligro: true })
+        .then(function (si) {
+            if (!si) { return; }
+            borrar.disabled = true;
+            fetch(cfg.urlAcciones, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ accion: 'eliminar_cumplido', factura: celda.dataset.factura, csrf_token: cfg.csrf })
+            })
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (d.exito) { pintar(celda, null); } else { avisar(d.mensaje || d.error || 'No se pudo eliminar.'); borrar.disabled = false; }
+            })
+            .catch(function (e) { avisar(Errores.texto(e, 'No se pudo eliminar la factura cumplida.')); borrar.disabled = false; });
+        });
+    });
+
+    tabla.addEventListener('change', function (e) {
+        var input = e.target.closest('.cumplido-archivo');
+        if (!input || !cfg || !input.files.length) { return; }
+        var celda = input.closest('.celda-cumplido');
+        var archivo = input.files[0];
+        // Lo mismo que revisa el servidor, antes de mandar: así no se espera una subida que va a fallar.
+        if (!/\.pdf$/i.test(archivo.name) && archivo.type !== 'application/pdf') {
+            avisar('El archivo no es un PDF. Recomendación: guardá o escaneá la factura cumplida como PDF y subila de nuevo.');
+            input.value = '';
+            return;
+        }
+        if (archivo.size > MAXIMO) {
+            avisar('El PDF pesa más de 15 MB. Recomendación: escanealo con menos resolución (150 ppp alcanza) o comprimilo antes de subirlo.');
+            input.value = '';
+            return;
+        }
+        var datos = new FormData();
+        datos.append('accion', 'subir_cumplido');
+        datos.append('factura', celda.dataset.factura);
+        datos.append('csrf_token', cfg.csrf);
+        datos.append('archivo', archivo);
+        var antes = celda.innerHTML;
+        celda.innerHTML = '<span class="cumplido-subiendo"><i class="fa-solid fa-spinner fa-spin"></i> Subiendo…</span>';
+        fetch(cfg.urlAcciones, { method: 'POST', body: datos })
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (d.exito) { pintar(celda, d.cumplido); } else { celda.innerHTML = antes; avisar(d.mensaje || d.error || 'No se pudo subir el PDF.'); }
+            })
+            .catch(function (e) { celda.innerHTML = antes; avisar(Errores.texto(e, 'No se pudo subir la factura cumplida.')); });
+    });
+})();
