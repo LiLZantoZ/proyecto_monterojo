@@ -34,8 +34,9 @@
    fuera más holgada que el papel, mostraría entrando un texto que en la etiqueta real sale
    cortado, que es exactamente lo que no puede hacer una vista previa. */
 .rotulo {
-    width: 95mm;
-    height: 75mm;
+    /* 90x70 desde el rollo de 95x75 (2026-12-07). */
+    width: 90mm;
+    height: 70mm;
     /* flex-shrink: 0 porque en la vista previa el rótulo es un hijo flex y, por defecto, un hijo
        flex se encoge para caber. Encogido, la previa muestra un rótulo más chico que el que va a
        salir impreso —y con las barras más finas de lo que serán—, que es justo lo que no se

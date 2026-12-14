@@ -170,9 +170,10 @@ define('TIEMPO_INACTIVIDAD_SEGUNDOS', 600); // 10 minutos
 // se calculan a partir de estos dos números, así que cambiar de rollo es cambiarlos acá y nada
 // más. (El 2026-09-08 el rollo era de 100x40; el 2026-09-11 se pasó a 100x100, que es el que
 // permitió volver al diseño con logo y con cada campo en su renglón. El 2026-09-29 se pasó a
-// 100 de ancho x 80 de alto: el diseño es el mismo, más compacto —ver tsplDeUnRotulo—.)
-define('ROTULO_ANCHO_MM', 100);
-define('ROTULO_ALTO_MM', 80);
+// 100 de ancho x 80 de alto: el diseño es el mismo, más compacto —ver tsplDeUnRotulo—. El 2026-12-07
+// se pasó al rollo de 95 x 75 que tiene puesta la TSC TA210.)
+define('ROTULO_ANCHO_MM', 95);
+define('ROTULO_ALTO_MM', 75);
 
 // El área que se DIBUJA, centrada dentro del sticker. Es más chica a propósito: con el rótulo
 // ocupando los 100mm exactos, el marco quedaba pegado al filo del papel y la primera impresión
@@ -183,8 +184,9 @@ define('ROTULO_ALTO_MM', 80);
 // FÍSICA del sticker y son los que la impresora usa para saber cuánto papel avanzar entre una
 // etiqueta y la siguiente; si se los tocara para "achicar el rótulo", el rollo se iría corriendo
 // un poco en cada etiqueta hasta desalinearse del todo.
-define('ROTULO_DIBUJO_ANCHO_MM', 95);
-define('ROTULO_DIBUJO_ALTO_MM', 75);
+// Con el rollo de 95x75 (2026-12-07) se dibuja 90x70: los mismos 2,5mm de aire por lado.
+define('ROTULO_DIBUJO_ANCHO_MM', 90);
+define('ROTULO_DIBUJO_ALTO_MM', 70);
 
 // La dirección con la que se arma el enlace del QR del rótulo.
 //
@@ -295,7 +297,9 @@ define('IMPRESORA_ROTULOS', getenv('IMPRESORA_ROTULOS') ?: 'TSC TA210');
 // El día que la impresora vuelva a estar conectada a ESTE servidor (o se consiga compartirla por
 // Windows), alcanza con volver esto a 'local' —o definir la variable de entorno
 // IMPRESION_ROTULOS_MODO=local— para que vuelva a imprimir directo, sin tocar nada más.
-define('IMPRESION_ROTULOS_MODO', getenv('IMPRESION_ROTULOS_MODO') ?: 'remota');
+//
+// 2026-12-07: la TA210 volvió a estar conectada por USB a ESTE PC, así que se imprime directo ('local').
+define('IMPRESION_ROTULOS_MODO', getenv('IMPRESION_ROTULOS_MODO') ?: 'local');
 
 // La "contraseña" del agente: viaja en cada pedido que hace la otra PC para demostrar que es el
 // agente y no cualquiera en la red. No es una cuenta de usuario —el agente no inicia sesión, no

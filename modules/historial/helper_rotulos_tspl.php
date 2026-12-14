@@ -427,6 +427,25 @@ function tsplDeUnRotulo(array $r) {
         $campos = $crecidos;
     }
 
+    // ROLLO DE 95x75 (2026-12-07): con los cinco campos llenos, a la letra de siempre no entran en
+    // los 70mm de alto y el último se montaba sobre la línea del contador. Se achica de a un paso
+    // hasta que entren: primero el número del punto de venta, después el punto de venta, las cajas,
+    // el CEDI y el producto (una fuente menos, sin bajar de la 3) y por último la etiqueta destacada.
+    $entra = fn(array $c) => $medirCampos($c) + 4 * (count($c) + 1) <= $pieArranca - $y;
+    $menor = ['5' => '4', '4' => '3'];
+    foreach (['numero', 'pv', 'cajas', 'cedi', 'producto', 'etiquetas'] as $paso) {
+        if ($entra($campos)) {
+            break;
+        }
+        if ($paso === 'etiquetas') {
+            foreach ($campos as $i => $c) {
+                $campos[$i][7] = $menor[$c[7]] ?? $c[7];
+            }
+        } elseif (isset($campos[$paso], $menor[$campos[$paso][5]])) {
+            $c = $campos[$paso];
+            [$campos[$paso][5], $campos[$paso][6]] = textoQueEntre($c[1], intdiv($anchoUtil, $c[3]), [$menor[$c[5]]]);
+        }
+    }
     // El sobrante se reparte en partes iguales arriba, entre los campos y abajo (2026-10-09: antes
     // solo entre ellos, con tope de 24 puntos, y con pocos campos quedaba todo apretado arriba).
     // El mínimo de 4 puntos evita que dos campos se toquen cuando el rótulo va muy cargado.
@@ -512,7 +531,17 @@ function tsplDeUnRotulo(array $r) {
     $enlace = enlaceDeRotulo($GLOBALS['pdo'] ?? null, $r);
 
     $derecha     = TSPL_X0 + TSPL_DIB_ANCHO - TSPL_MARGEN;
-    $anchoConteo = mb_strlen($conteo) * TSPL_FUENTES['4']['ancho'] * 2;
+
+    // El contador en la letra más grande que entre (2026-12-11): con el rollo de 95x75, "CAJ 127 DE 128"
+    // al doble se montaba sobre el QR. Primero la 4 al doble, después la 5 y la 4 normales.
+    $espacioConteo = ($enlace !== null ? $derecha - $ladoQr - 4 * TSPL_PUNTOS_POR_MM : $derecha) - $izq;
+    foreach ([['4', 2], ['5', 1], ['4', 1], ['3', 1]] as [$fuenteConteo, $multConteo]) {
+        $anchoConteo = mb_strlen($conteo) * TSPL_FUENTES[$fuenteConteo]['ancho'] * $multConteo;
+        if ($anchoConteo <= $espacioConteo) {
+            break;
+        }
+    }
+    $altoConteo = TSPL_FUENTES[$fuenteConteo]['alto'] * $multConteo;
 
     if ($enlace !== null) {
         // Parámetros de QRCODE: x, y, corrección de errores, ancho de celda, modo, rotación,
@@ -531,7 +560,7 @@ function tsplDeUnRotulo(array $r) {
     }
 
     $lineas[] = 'TEXT ' . max($izq, $xConteo) . ',' . $yConteo
-              . ',"4",0,2,2,"' . textoTspl($conteo) . '"';
+              . ',"' . $fuenteConteo . '",0,' . $multConteo . ',' . $multConteo . ',"' . textoTspl($conteo) . '"';
     return implode("\r\n", $lineas);
 }
 

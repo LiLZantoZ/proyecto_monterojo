@@ -200,8 +200,9 @@ function numeroYNombreDePunto($puntoVenta, $eanPuntoVenta = null, $direccion = n
 
 // El alto que tienen los campos entre la marca y el pie, y el ancho útil, en mm. El alto está medido
 // con dompdf: con más, un rótulo cargado se pasa a una segunda página (una etiqueta en blanco).
-const ROTULO_CAMPOS_ALTO_MM  = 40;
-const ROTULO_CAMPOS_ANCHO_MM = 85;
+// Con el rollo de 95x75 (2026-12-07) son 5mm menos de cada lado que con el de 100x80 (40 y 85).
+const ROTULO_CAMPOS_ALTO_MM  = 35;
+const ROTULO_CAMPOS_ANCHO_MM = 80;
 // Hasta cuánto puede crecer la letra: las cajas solas llegan a 15mm, lo que entra con holgura.
 const ROTULO_ESCALA_MAXIMA   = 4;
 
@@ -271,7 +272,9 @@ function tamanosDelRotulo(array $r) {
 
     // La escala que llena el alto. Las etiquetas crecen la mitad que los valores: lo que se lee de
     // lejos es el dato, no su nombre.
-    $escala = min(ROTULO_ESCALA_MAXIMA, max(1, ROTULO_CAMPOS_ALTO_MM / $natural));
+    // Desde el rollo de 95x75 (2026-12-07) puede bajar hasta 0,8: con los cinco campos llenos, a la
+    // letra de siempre no entran en el alto.
+    $escala = min(ROTULO_ESCALA_MAXIMA, max(0.8, ROTULO_CAMPOS_ALTO_MM / $natural));
     $escalaEtiqueta = 1 + ($escala - 1) * 0.5;
 
     $salida = [];
@@ -291,7 +294,7 @@ function tamanosDelRotulo(array $r) {
         if ($c[2] > 0) {
             $valor = min($valor, $ancho / ($c[2] * 0.72));
         }
-        $valor = max($c[3], $valor);
+        $valor = max($c[3] * min(1, $escala), $valor);
 
         // La etiqueta y la O/C crecen juntas y, si a lo ancho no entran, se achican juntas (las
         // etiquetas van en mayúsculas y con separación: ocupan más que el valor por letra).
@@ -312,6 +315,20 @@ function tamanosDelRotulo(array $r) {
         $usado += $alto($c, $et, $oc, $valor);
     }
 
+    // SI NO ENTRA, SE ACHICA TODO PAREJO (2026-12-11): con el rollo de 95x75, un rótulo con los
+    // cinco campos y el CEDI no entraba ni con la escala en 0,8, y el PDF mandaba el pie (el contador
+    // y el QR) a una segunda página: una etiqueta en blanco. Se achica todo en la proporción justa
+    // para que entre (el 0,5mm de margen de cada campo no se achica, por eso se descuenta).
+    $fijo = 0.5 * count($salida);
+    if ($usado > ROTULO_CAMPOS_ALTO_MM && $usado > $fijo) {
+        $f = (ROTULO_CAMPOS_ALTO_MM - $fijo) / ($usado - $fijo) * 0.99;
+        $usado = 0;
+        foreach ($salida as $clave => $s) {
+            $salida[$clave] = ['etiqueta' => round($s['etiqueta'] * $f, 2), 'oc' => round($s['oc'] * $f, 2),
+                               'valor' => round($s['valor'] * $f, 2), 'cedi' => round($s['cedi'] * $f, 2)];
+            $usado += $alto($campos[$clave], $salida[$clave]['etiqueta'], $salida[$clave]['oc'], $salida[$clave]['valor']);
+        }
+    }
     return [
         'campos'         => $salida,
         'campo_del_cedi' => $campoDelCedi,

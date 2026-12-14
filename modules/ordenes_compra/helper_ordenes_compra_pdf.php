@@ -43,6 +43,11 @@ function descargarOrdenesCompraPdf(array $datos, array $filtros) {
            . 'Cajas: ' . $num($t['cajas']) . ' · ' . $m3($t['m3']) . ' m³</td>'
            . '</tr></table>';
 
+    // ---------------- El carro para llevarlo todo junto (2026-12-01) ----------------
+    // El mismo recuadro que hay en pantalla arriba de la tabla: en qué vehículo sale el pedido entero
+    // (o lo filtrado) y cuánto ocupa de su peso y su volumen.
+    $html .= htmlCarroTodoJuntoPdf($t, $esc, $num, $m3);
+
     // ---------------- La tabla ----------------
     $html .= '<table class="datos"><thead><tr>'
            . '<th width="11%">Orden</th>'
@@ -146,4 +151,65 @@ function descargarOrdenesCompraPdf(array $datos, array $filtros) {
 
     $dompdf->stream($nombre, ['Attachment' => true]);
     exit();
+}
+
+/**
+ * EL CARRO PARA LLEVARLO TODO JUNTO, EN PAPEL (2026-12-01, pedido del usuario): el recuadro rojo de la
+ * pantalla ("Para llevar todo junto —31 cajas, 62 kg y 2,4 m³— alcanza con un CAMIONETA", con las barras
+ * de peso y volumen y las estibas). Las barras van en tablas porque dompdf no maneja bien flex ni grid.
+ */
+function htmlCarroTodoJuntoPdf(array $t, callable $esc, callable $num, callable $m3) {
+    if (empty($t['carro'])) {
+        return '';
+    }
+    $variosViajes = ($t['carro_viajes'] ?? 1) > 1;
+    // Recortado al ancho de lo que lleva (2026-12-01): a lo ancho de la hoja quedaba medio vacío.
+    $css = 'width: 62%; margin: 0 0 10px; padding: 8px 14px; border-left: 4px solid #8b1a1a; background: #f6eaea; color: #6b1414; font-size: 10.5px;';
+    if ($variosViajes) {
+        $texto = 'Todo junto son <strong>' . $num($t['peso_kg']) . ' kg</strong> y <strong>' . $m3($t['m3']) . ' m³</strong>, y '
+               . '<strong>no entra en un solo vehículo</strong>: harían falta <strong>' . $num($t['carro_viajes']) . ' viajes</strong> en '
+               . '<strong>' . $esc($t['carro']) . '</strong>, el más grande de la flota. La cuenta reparte peso y volumen sin tener '
+               . 'en cuenta que una caja no se parte, así que tómela como el mínimo.';
+    } else {
+        $texto = 'Para llevar <strong>todo junto</strong> —' . $num($t['cajas']) . ' cajas, <strong>' . $num($t['peso_kg']) . ' kg</strong> y '
+               . '<strong>' . $m3($t['m3']) . ' m³</strong>— alcanza con un <strong>' . $esc($t['carro']) . '</strong>.';
+    }
+    $html = '<div style="' . $css . '"><div style="font-size: 11.5px;">' . $texto . '</div>';
+
+    $cap = $t['carro_capacidad'] ?? null;
+    if ($cap) {
+        $medidas = [
+            ['PESO',    $num($t['peso_kg']) . ' de ' . $num($cap['peso_kg']) . ' kg', $cap['uso_peso']],
+            ['VOLUMEN', $m3($t['m3']) . ' de ' . $num($cap['m3']) . ' m³',            $cap['uso_volumen']],
+        ];
+        $html .= '<table style="width: 100%; margin-top: 6px; border-collapse: collapse;"><tr>';
+        foreach ($medidas as [$titulo, $valor, $uso]) {
+            $html .= '<td style="width: 50%; padding: 0 18px 0 0; vertical-align: top; border: none;">'
+                   . '<table style="width: 100%; border-collapse: collapse;"><tr>'
+                   . '<td style="border: none; padding: 0; color: #777; font-size: 9.5px;">' . $titulo
+                   . ' &nbsp;<strong style="color: #6b1414; font-size: 10.5px;">' . $valor . '</strong></td>'
+                   . '<td style="border: none; padding: 0; text-align: right; color: #777; font-size: 9.5px;">'
+                   . ($uso !== null ? number_format($uso, 0, ',', '.') . '%' : '') . '</td></tr></table>';
+            if ($uso !== null) {
+                // Se topa en 100 para que la barra no se salga cuando hacen falta varios viajes.
+                $ancho = min(100, max(0, round($uso)));
+                $html .= '<div style="margin-top: 3px; height: 5px; background: #d9cccc; border-radius: 3px;">'
+                       . ($ancho > 0 ? '<div style="width: ' . $ancho . '%; height: 5px; background: #8b1a1a; border-radius: 3px;"></div>' : '')
+                       . '</div>';
+            }
+            $html .= '</td>';
+        }
+        $html .= '</tr>';
+        if (($cap['estibas'] ?? 0) > 0) {
+            $html .= '<tr><td style="border: none; padding: 7px 18px 0 0; color: #777; font-size: 9.5px;">ESTIBAS &nbsp;'
+                   . '<strong style="color: #6b1414; font-size: 10.5px;">hasta ' . $num($cap['estibas']) . '</strong></td>'
+                   . '<td style="border: none; padding: 7px 18px 0 0; text-align: right; color: #777; font-size: 9.5px;">sin calcular</td></tr>';
+        }
+        $html .= '</table>';
+    }
+    if (!empty($t['carro_incompleto'])) {
+        $html .= '<div style="margin-top: 6px;">Ojo: hay productos sin cubicaje o sin maestro, así que el peso y el volumen reales '
+               . 'son <strong>mayores</strong> que estos y el vehículo podría quedar chico.</div>';
+    }
+    return $html . '</div>';
 }

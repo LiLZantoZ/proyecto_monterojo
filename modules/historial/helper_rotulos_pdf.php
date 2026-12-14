@@ -58,6 +58,16 @@ function cssRotulosPdf() {
     $contAncho = ROTULO_DIBUJO_ANCHO_MM - 2 * 4 - 2 * 0.8;   // menos el padding y el borde de cada lado
     $contAlto  = ROTULO_DIBUJO_ALTO_MM  - 2 * 3 - 2 * 0.8;
 
+    // UN RÓTULO, UNA PÁGINA, SIEMPRE (2026-12-11): con el rollo de 95x75, un rótulo cargado o con
+    // un contador largo ("CAJ 127 DE 128" se partía en dos renglones al lado del QR) mandaba el pie
+    // a una segunda hoja. Ahora el pie va FIJO al fondo del rótulo (position: absolute) y los campos
+    // viven en una caja de alto fijo que recorta lo que sobre: nada empuja a otra página.
+    // 11mm de la marca (logo de 8 + línea y aire) y 15mm del pie (QR de 12 + línea y aire).
+    $cuerpoAlto = round($contAlto - 11 - 15, 2);
+    // Dónde arranca el pie, contado desde arriba: dompdf no ubica bien un absoluto con "bottom" (lo
+    // dejaba colgando y cortado). 3mm del padding + el alto del contenido - los 14mm del pie.
+    $pieArriba = round(3 + $contAlto - 14, 2);
+
     // Todos los valores van en una sola línea (nowrap). Es deliberado: si el texto se parte, el
     // rótulo crece de alto, se pasa de la página y dompdf lo manda a una SEGUNDA hoja —que en una
     // impresora de etiquetas significa una etiqueta en blanco—. Por eso el cuerpo de letra se
@@ -68,12 +78,15 @@ function cssRotulosPdf() {
 body  { margin: 0; font-family: Helvetica, Arial, sans-serif; color: #000; }
 
 .rotulo {
+    position: relative;
     width: {$contAncho}mm;
     height: {$contAlto}mm;
     padding: 3mm 4mm;
     border: 0.8mm solid #000;
     overflow: hidden;
 }
+/* Los campos, en una caja de alto fijo: si algo no entra se recorta, no se va a otra hoja. */
+.rotulo-cuerpo { height: {$cuerpoAlto}mm; overflow: hidden; }
 
 .rotulo-marca {
     border-bottom: 0.6mm solid #000;
@@ -128,17 +141,20 @@ td.rotulo-cedi {
 
 /* El pie: el contador a la izquierda y el QR a la derecha, en el mismo renglón. Se arma con una
    tabla y no con flex porque dompdf no soporta flexbox de forma confiable. */
+/* Fijo al fondo del rótulo (2026-12-11): ver $cuerpoAlto arriba. */
 .rotulo-pie {
-    width: 100%;
+    position: absolute;
+    left: 4mm;
+    top: {$pieArriba}mm;
+    width: {$contAncho}mm;
     border-top: 0.6mm solid #000;
     padding-top: 1mm;
-    margin-top: 0.5mm;
 }
 .rotulo-pie td { border: none; padding: 0; vertical-align: middle; }
 
 .rotulo-conteo {
     text-align: center; font-size: 7mm; line-height: 1.05;
-    font-weight: bold; letter-spacing: 0.4mm;
+    font-weight: bold; letter-spacing: 0.4mm; white-space: nowrap;
 }
 
 /* El cuadrado del QR no se deforma nunca: un QR estirado no lo lee ningún celular. */
@@ -273,7 +289,7 @@ function htmlRotuloPdf($logo, $pv, $oc, $cedi, $numero, $total, $producto, $tien
     if ($logo !== '') {
         $html .= '<img src="' . $logo . '">';
     }
-    $html .= '<span>Monterojo Gourmet</span></div>';
+    $html .= '<span>Monterojo Gourmet</span></div><div class="rotulo-cuerpo">';
 
     foreach ($campos as $i => [$etiqueta, $valor, , $fuerte]) {
         $t = $tam['campos'][$i];
@@ -293,15 +309,20 @@ function htmlRotuloPdf($logo, $pv, $oc, $cedi, $numero, $total, $producto, $tien
         }
         $html .= '</div>';
     }
-    $html .= '<div style="height: ' . $aire . 'mm"></div>';
+    $html .= '<div style="height: ' . $aire . 'mm"></div></div>';
 
     // El pie: contador y QR en el mismo renglón. El QR lleva el enlace a la página del rótulo —lo
     // único que un celular sabe abrir al escanear— y ahí se ve el EAN, que en la etiqueta no se
     // imprime. Sin enlace, el contador ocupa todo el ancho.
     $qr = qrRotuloDataUri($enlace);
 
+    // El contador en UN renglón (2026-12-11): 7mm si entra; si no ("CAJ 127 DE 128" al lado del QR),
+    // la letra que entre. 0,72 es lo que ocupa cada letra en negrita, más su separación de 0,4mm.
+    $conteo = 'CAJ ' . (int) $numero . ' DE ' . (int) $total;
+    $anchoConteo = ROTULO_DIBUJO_ANCHO_MM - 2 * 4 - 2 * 0.8 - ($qr !== '' ? 17 : 0) - 2;
+    $letraConteo = round(min(7, $anchoConteo / (mb_strlen($conteo) * 0.72 + 0.4 * mb_strlen($conteo) / 7)), 2);
     $html .= '<table class="rotulo-pie"><tr>'
-           . '<td><div class="rotulo-conteo">CAJ ' . (int) $numero . ' DE ' . (int) $total . '</div></td>';
+           . '<td><div class="rotulo-conteo" style="font-size: ' . $letraConteo . 'mm">' . $conteo . '</div></td>';
     if ($qr !== '') {
         $html .= '<td width="60"><img class="rotulo-qr" src="' . $qr . '"></td>';
     }

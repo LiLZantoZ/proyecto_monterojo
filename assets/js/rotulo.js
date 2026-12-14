@@ -62,7 +62,8 @@
     // tamanosDelRotulo() en modules/historial/helper_rotulos_lista.php, que usan el PDF y la
     // etiquetadora: si se cambia un número acá, se cambia allá. Devuelve los milímetros de cada
     // campo (etiqueta, oc, valor, cedi), el campo al lado del cual va "CEDI: 149" y el aire que sobra.
-    var CAMPOS_ALTO_MM = 40, CAMPOS_ANCHO_MM = 85, ESCALA_MAXIMA = 4;
+    // Rollo de 95x75 (2026-12-07): 35 y 80, como ROTULO_CAMPOS_ALTO_MM / _ANCHO_MM en PHP.
+    var CAMPOS_ALTO_MM = 35, CAMPOS_ANCHO_MM = 80, ESCALA_MAXIMA = 4;
 
     function tamanos(r) {
         var lleno = function (v) { return v != null && String(v).trim() !== ''; };
@@ -89,7 +90,8 @@
 
         var natural = 0;
         campos.forEach(function (c) { natural += alto(c, etiquetaBase(c), 2.8, c[4]); });
-        var escala = Math.min(ESCALA_MAXIMA, Math.max(1, CAMPOS_ALTO_MM / natural));
+        // Puede bajar hasta 0,8 desde el rollo de 95x75 (2026-12-07), igual que en PHP.
+        var escala = Math.min(ESCALA_MAXIMA, Math.max(0.8, CAMPOS_ALTO_MM / natural));
         var escalaEtiqueta = 1 + (escala - 1) * 0.5;
         var redondo = function (n) { return Math.round(n * 100) / 100; };
 
@@ -103,7 +105,7 @@
 
             var valor = c[4] * escala;
             if (c[3] > 0) { valor = Math.min(valor, ancho / (c[3] * 0.72)); }
-            valor = Math.max(c[4], valor);
+            valor = Math.max(c[4] * Math.min(1, escala), valor);
 
             var et = etiquetaBase(c) * escalaEtiqueta;
             var oc = 2.8 * escalaEtiqueta;
@@ -120,6 +122,17 @@
             usado += alto(c, et, oc, valor);
         });
 
+        // Si no entra, se achica todo parejo (2026-12-11), igual que en tamanosDelRotulo() de PHP.
+        var fijo = 0.5 * campos.length;
+        if (usado > CAMPOS_ALTO_MM && usado > fijo) {
+            var f = (CAMPOS_ALTO_MM - fijo) / (usado - fijo) * 0.99;
+            usado = 0;
+            campos.forEach(function (c) {
+                var s = salida[c[0]];
+                salida[c[0]] = { etiqueta: redondo(s.etiqueta * f), oc: redondo(s.oc * f), valor: redondo(s.valor * f), cedi: redondo(s.cedi * f) };
+                usado += alto(c, salida[c[0]].etiqueta, salida[c[0]].oc, salida[c[0]].valor);
+            });
+        }
         return { campos: salida, campoDelCedi: campoDelCedi, aire: redondo(Math.max(0, CAMPOS_ALTO_MM - usado)) };
     }
 
